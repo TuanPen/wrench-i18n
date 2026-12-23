@@ -12,7 +12,7 @@
 - `src/views/i18n/`：国际化业务页面（命名空间、语言、词条、规则、映射、发布、审计）。
 - `src/api/i18n/index.js`：国际化管理接口。
 - `src/utils/requestI18n.js`：国际化接口请求封装（使用 `success` / `code: '0000'` 信封）。
-- 系统管理页面继续使用若依原有 `src/utils/request.js` 与 `/system/*`、`/monitor/*` 接口。
+- 系统管理页面继续使用控制台原有 `src/utils/request.js` 与 `/system/*`、`/monitor/*` 接口。
 
 ## 启动
 
@@ -23,7 +23,7 @@ npm run dev
 
 开发环境把 `/dev-api` 代理到 `http://localhost:8080`（整合后的控制面后端）。
 
-登录账号由控制面后端 `sys_user` 表决定，默认管理员为 `admin / admin123`（若依初始化数据）。
+登录账号由控制面后端 `sys_user` 表决定，默认管理员为 `admin / admin123`（初始化数据）。
 
 ## 构建
 
@@ -35,12 +35,12 @@ npm run build:prod
 
 ## 与后端的关系
 
-后端位于同一仓库的 `wrench-i18n-console-admin` 等模块（若依底座 + 核心库控制面），管理接口：
-- 若依系统接口：`/system/**`、`/monitor/**`、`/login` 等；
+后端位于同一仓库的 `wrench-i18n-console-admin` 等模块（控制台底座 + 核心库控制面），管理接口：
+- 控制台系统接口：`/system/**`、`/monitor/**`、`/login` 等；
 - 国际化管理接口：`/api/v1/admin/**`；
 - 数据面分发接口：`/inner/v1/distribution/**`。
 
 首次使用需导入（脚本在仓库 `docs/sql/console/`，说明见 `docs/console/README.md`）：
-1. 若依库表与菜单（`docs/sql/console/ry_20261117.sql`）；
+1. 控制台库表与菜单（`docs/sql/console/console_base.sql`）；
 2. 国际化表结构（`docs/sql/console/wrench_i18n_tables.sql`）；
 3. 控制台菜单（`docs/sql/console/wrench_i18n_console_menu.sql`）。
