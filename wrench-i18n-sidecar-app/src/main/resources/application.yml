@@ -12,7 +12,7 @@ wrench:
       data-dir: ./data/i18n
       internal-token: ${I18N_INTERNAL_TOKEN:}
       distribution:
-        base-url: http://127.0.0.1:18081
+        base-url: http://127.0.0.1:8080
         connect-timeout-ms: 200
         read-timeout-ms: 3000
         max-concurrency: 4

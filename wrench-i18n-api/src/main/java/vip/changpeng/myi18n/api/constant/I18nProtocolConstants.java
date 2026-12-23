@@ -14,7 +14,7 @@ public final class I18nProtocolConstants {
 
     // ===== 数据面端口 / 路径 =====
     public static final int SIDECAR_DEFAULT_PORT = 18080;
-    public static final int CONTROL_DEFAULT_PORT = 18081;
+    public static final int CONTROL_DEFAULT_PORT = 8080;
     public static final String TRANSFORM_PATH = "/inner/v1/transform";
     public static final String LOCALE_RESOLVE_PATH = "/inner/v1/locale/resolve";
     public static final String STATUS_PATH = "/inner/v1/status";

@@ -4,10 +4,11 @@
 
 | 组件 | 默认端口 | 依赖 | 说明 |
 |---|---|---|---|
-| `wrench-i18n-control-app` | 18081 | MySQL 8；本地目录或 S3 兼容存储（可选） | 无界面控制面：管理 API、在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
-| `wrench-i18n-sidecar-app` | 118081（默认仅 `127.0.0.1`） | 控制面分发接口（仅同步快照时访问） | 数据面：`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、代理入口 `/**` |
-| MySQL（库名 `wrench_i18n`） | 3306 | — | 只被控制面访问；初始化脚本见 `docs/sql/schema.sql` |
-| 分发存储 | — | 本地磁盘 `distribution.local-dir` 或 MinIO/S3 | 只被控制面写入与读取；数据面不直接访问 |
+| 控制台（独立项目 `wrench-i18n-console`） | 8080 | MySQL 8、Redis；本地目录或 S3 兼容存储（可选） | 控制面：控制台页面 + 管理 API、在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
+| `wrench-i18n-sidecar-app` | 18080（默认仅 `127.0.0.1`） | 控制面分发接口（仅同步快照时访问） | 数据面：`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、代理入口 `/**` |
+| MySQL | 3306 | — | 控制台库 `wrench_i18n_console`（控制台表 + 国际化 11 张表同库），只被控制台访问；初始化脚本见控制台项目 `sql/`（纯国际化表参考 `docs/sql/schema.sql`） |
+| Redis | 6379 | — | 仅控制台登录令牌与缓存使用，数据面不访问 |
+| 分发存储 | — | 本地磁盘 `distribution.local-dir` 或 MinIO/S3 | 只被控制台写入与读取；数据面不直接访问 |
 
 数据面按网关路由接入，至少部署 2 个实例（或进程守护）：数据面挂了会让指向它的路由不可用；控制面挂了只影响改配置。
 
@@ -17,23 +18,23 @@
 # 本机打包
 mvn -B package
 
-# 镜像（根目录执行）
-docker build --build-arg APP_MODULE=wrench-i18n-control-app -t wrench-i18n-control:1.0.0 .
+# 数据面镜像（根目录执行）
 docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidecar:1.0.0 .
+# 控制面镜像由独立控制台项目构建，见该项目 README
 ```
 
 镜像内 jar 为 `/app/app.jar`，可用 `JAVA_OPTS` 调整堆；数据面本地缓存目录需挂载持久卷（默认 `./data/i18n`）。
 
 ## 3. 关键配置
 
-### 3.1 控制面（环境变量或 `--wrench.i18n.control.*`）
+### 3.1 控制面（配置位于独立控制台项目 `wrench-i18n-console`）
 
 | 配置 | 默认 | 说明 |
 |---|---|---|
-| `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_USER` / `MYSQL_PASSWORD` | `127.0.0.1` / `3306` / `root` / `root` | 控制面数据源（库名固定 `wrench_i18n`） |
+| `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_USER` / `MYSQL_PASSWORD` | `localhost` / `3306` / `root` / `root` | 控制台数据源（库名 `wrench_i18n_console`） |
 | `I18N_INTERNAL_TOKEN` | 空 | 分发接口 `X-Internal-Token` 校验；生产必须设置 |
-| `I18N_ADMIN_TOKEN` | 空 | 预留管理令牌配置（当前管理接口未强制校验，需在网关/内网限制来源） |
-| `wrench.i18n.control.distribution.type` | `local` | `local` 或 `s3` |
+| `I18N_ADMIN_TOKEN` | 空 | 预留管理令牌配置；`/api/v1/admin/**` 由控制台登录鉴权保护 |
+| `I18N_DISTRIBUTION_TYPE` / `wrench.i18n.control.distribution.type` | `local` | `local` 或 `s3` |
 | `wrench.i18n.control.distribution.local-dir` | `./data/distribution` | `local` 模式产物目录（需持久化/备份） |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` / `MINIO_REGION` | `http://127.0.0.1:9000` 等 | `s3` 模式使用 |
 | `wrench.i18n.control.release.default-locale` | `zh-CN` | 默认语言 |
@@ -47,11 +48,11 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | 配置 | 默认 | 说明 |
 |---|---|---|
 | `server.address` | `127.0.0.1` | 同机部署保持回环；远程多实例改 `0.0.0.0` |
-| `server.port` | `118081` | 数据面端口（同机需与网关不同端口） |
+| `server.port` | `18080` | 数据面端口（同机需与网关不同端口） |
 | `instance-id` | `local` | 实例标识，用于状态观测与版本收敛 |
 | `data-dir` | `./data/i18n` | 本地缓存目录（`pointer.json`、`manifests/`、`blobs/`） |
 | `internal-token` | 空 | 与控制面 `I18N_INTERNAL_TOKEN` 一致 |
-| `distribution.base-url` | `http://127.0.0.1:18081` | 控制面地址；远程模式指向控制面内网地址/Service |
+| `distribution.base-url` | `http://127.0.0.1:8080` | 控制面地址（控制台服务）；远程模式指向控制台内网地址 |
 | `distribution.connect-timeout-ms` / `read-timeout-ms` | `200` / `3000` | 分发调用超时 |
 | `poll.enabled` / `poll.interval-ms` / `poll.jitter-ms` | `true` / `10000` / `3000` | 版本轮询 |
 | `body.max-bytes` | `262144` | 转换响应体上限，超过直接透传 |
@@ -82,7 +83,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | 配置 | 默认 | 说明 |
 |---|---|---|
 | `enabled` | `true` | 是否启用钩子自动装配 |
-| `sidecar-url` | `http://127.0.0.1:118081` | 数据面地址；同机走回环 |
+| `sidecar-url` | `http://127.0.0.1:18080` | 数据面地址；同机走回环 |
 | `connect-timeout-ms` | `50` | 连接超时 |
 | `read-timeout-ms` | `30` | 单次调用总超时上限（生产建议 30–50ms） |
 | `max-body-bytes` | `262144` | 有界缓冲上限；超限自动切流式透传 |
@@ -96,13 +97,13 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 
 ## 4. 首次部署顺序
 
-1. 创建 MySQL 库并执行 `docs/sql/schema.sql`。
-2. 启动控制面，确认 `GET /api/v1/admin/pointer` 返回正常。
+1. 在独立控制台项目 `wrench-i18n-console` 中创建 MySQL 库并按顺序执行其 `sql/` 下脚本（控制台基础表 + 国际化表 + 菜单）。
+2. 启动控制台（默认 8080）并登录，进入「国际化」菜单确认管理接口正常。
 3. 配置命名空间、语言、词条、规则、映射集。
 4. `POST /api/v1/admin/releases/validate` 通过后 `POST /api/v1/admin/releases/publish`。
 5. 启动数据面，检查 `GET /inner/v1/status`：`ready=true` 且 `version` 为刚发布的版本。
 6. 按接入形态二选一：
-   - 代理接入：网关把目标路由指向数据面（同机 `127.0.0.1:118081`，远程多实例用内网 Service/地址列表），数据面 `proxy.routes` 配好路径前缀到原上游；
+   - 代理接入：网关把目标路由指向数据面（同机 `127.0.0.1:18080`，远程多实例用内网 Service/地址列表），数据面 `proxy.routes` 配好路径前缀到原上游；
    - 薄钩子接入：网关路由直接指向原上游，网关工程引入 `wrench-i18n-gateway-hook` 并配置 `wrench.i18n.hook.*`，数据面 `proxy.enabled=false`。
 7. 先接一条低风险路由验证：命中翻译、未命中透传、404/502/504、`X-I18n-Applied` 防二次翻译。
 
@@ -111,15 +112,16 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 ### 5.1 发布 / 回滚 / 应急
 
 ```bash
-B=http://127.0.0.1:18081
+B=http://127.0.0.1:8080
+# 先 POST /login 获取登录令牌，管理接口携带 Authorization: Bearer <token>
 # 校验与发布
-curl -s -X POST "$B/api/v1/admin/releases/validate"
-curl -s -X POST "$B/api/v1/admin/releases/publish?note=release%20v2" -H "X-Operator: alice"
+curl -s -X POST "$B/api/v1/admin/releases/validate" -H "Authorization: Bearer $TOKEN"
+curl -s -X POST "$B/api/v1/admin/releases/publish?note=release%20v2" -H "Authorization: Bearer $TOKEN" -H "X-Operator: alice"
 # 回滚到指定 READY 版本
-curl -s -X POST "$B/api/v1/admin/releases/1/rollback" -H "X-Operator: alice"
+curl -s -X POST "$B/api/v1/admin/releases/1/rollback" -H "Authorization: Bearer $TOKEN" -H "X-Operator: alice"
 # 应急总闸：数据面下一轮轮询后全部跳过转换（直接透传），不依赖新发布
-curl -s -X POST "$B/api/v1/admin/pointer/emergency-disable" -H "X-Operator: ops"
-curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "X-Operator: ops"
+curl -s -X POST "$B/api/v1/admin/pointer/emergency-disable" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
+curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
 ```
 
 - 发布成功即写新 manifest/分片并原子切换指针；数据面在 `poll.interval-ms + poll.jitter-ms` 内自动切换，请求内固定一个版本，不会半新半旧。
@@ -130,10 +132,10 @@ curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "X-Operator: ops"
 
 ```bash
 # 数据面状态（每个实例都看，确认版本收敛）
-curl -s http://127.0.0.1:118081/inner/v1/status
-# 控制面当前指针与发布列表
-curl -s http://127.0.0.1:18081/api/v1/admin/pointer
-curl -s http://127.0.0.1:18081/api/v1/admin/releases
+curl -s http://127.0.0.1:18080/inner/v1/status
+# 控制面当前指针与发布列表（控制台 8080，需登录令牌）
+curl -s http://127.0.0.1:8080/api/v1/admin/pointer -H "Authorization: Bearer $TOKEN"
+curl -s http://127.0.0.1:8080/api/v1/admin/releases -H "Authorization: Bearer $TOKEN"
 ```
 
 `/inner/v1/status` 字段：`ready`、`version`、`emergencyDisabled`、`defaultLocale`、`manifestChecksum`、`shardCount`、`keyCount`、`ruleCount`、`mappingSetCount`、`loadedShardCount`、`lastRefreshAt`、`lastError`。
@@ -174,7 +176,7 @@ curl -s http://127.0.0.1:18081/api/v1/admin/releases
 
 ## 8. 备份与恢复
 
-- **必须备份**：MySQL `wrench_i18n`（配置与发布元数据）；`local-dir` 产物目录（或 S3 bucket）。产物也可通过重新发布重建，但会生成新版本号。
+- **必须备份**：控制台 MySQL `wrench_i18n_console`（控制台表 + 国际化配置与发布元数据）；`local-dir` 产物目录（或 S3 bucket）。产物也可通过重新发布重建，但会生成新版本号。
 - **可不备份**：数据面 `data-dir`（本地缓存，可从控制面重新拉取）。
 - 恢复顺序：MySQL → 产物目录（或重新发布）→ 启动控制面 → 启动数据面 → 检查 `/status` 版本与 `ready`。
 - 发布前建议在测试环境执行 `validate`；生产避免高并发发布（指针 CAS 冲突会失败，不会破坏当前生效版本）。
@@ -183,6 +185,6 @@ curl -s http://127.0.0.1:18081/api/v1/admin/releases
 
 - `I18N_INTERNAL_TOKEN` 必须随机且仅控制面/数据面知晓；不要提交到仓库。
 - 数据面默认监听回环；远程模式需用内网/安全组限制仅网关可达，不要暴露公网。
-- 管理接口（`/api/v1/admin/**`）当前未强制鉴权：生产须放在内网或由网关做鉴权/白名单，并保留操作人 `X-Operator` 审计。
+- 管理接口（`/api/v1/admin/**`）由控制台登录鉴权保护：生产须限制控制台来源网段、修改默认管理员密码与 `TOKEN_SECRET`，并保留操作人 `X-Operator` 审计；若自行装配核心库，需自行补齐鉴权。
 - 分发接口 `GET /inner/v1/distribution/**` 已校验 `X-Internal-Token`；控制面端口不要直接暴露公网。
 - 数据库、Redis 等基础设施凭据不要写入仓库或镜像，定期轮换并限制来源网段。

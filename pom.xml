@@ -25,7 +25,6 @@
         <module>wrench-i18n-case</module>
         <module>wrench-i18n-infrastructure</module>
         <module>wrench-i18n-trigger</module>
-        <module>wrench-i18n-control-app</module>
         <module>wrench-i18n-sidecar-app</module>
         <module>wrench-i18n-gateway-hook</module>
     </modules>

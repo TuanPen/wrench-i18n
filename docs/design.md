@@ -22,8 +22,8 @@
 ## 2. 总体架构
 
 ```
-┌──────────────────────────── 控制面 wrench-i18n-control-app :18081 ───────────────────────────┐
-│ Console 静态页 / 管理 API /api/v1/admin/**           内部接口 /inner/v1/**                     │
+┌──────────────────── 控制面（独立控制台项目 wrench-i18n-console :8080）─────────────────────────┐
+│ 控制台页面 / 管理 API /api/v1/admin/**               内部接口 /inner/v1/**                     │
 │  Trigger → Case → Domain[ catalog · policy · release ] ← Infrastructure(MySQL / 文件 / S3)      │
 │  发布：门禁责任链 → 流式构建分片 → 写产物(local 目录 或 MinIO/S3) → 指针 CAS → 审计              │
 └──────────────────────────────────────────────┬───────────────────────────────────────────────┘
@@ -56,8 +56,7 @@ wrench-i18n/
 ├── wrench-i18n-case             # 用例编排 cases.{catalog,policy,release,runtime}
 ├── wrench-i18n-infrastructure   # adapter/{port,repository} · dao(+po) · gateway(+dto) · redis(预留) · config
 ├── wrench-i18n-trigger          # http/{admin,inner,distribution,proxy} · job
-├── wrench-i18n-control-app      # 启动壳 1：控制面（含数据源、MyBatis、静态控制台）
-├── wrench-i18n-sidecar-app      # 启动壳 2：数据面 + 代理壳（exclude DataSourceAutoConfiguration）
+├── wrench-i18n-sidecar-app      # 启动壳：数据面 + 代理壳（exclude DataSourceAutoConfiguration）
 └── docs/                        # design.md · sql/schema.sql · dev-ops/docker-compose.yml
 ```
 
@@ -203,7 +202,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 9. 配置摘要
 
-- 控制面：`application.yml`（`wrench.i18n.control.*`）—— `distribution.type=local|s3`、`local-dir`、`release.*`、内部/管理令牌。数据源在 M1 接入。
+- 控制面：配置位于独立控制台项目（`wrench.i18n.control.*`）—— `distribution.type=local|s3`、`local-dir`、`release.*`、内部/管理令牌；本仓库不再包含控制面启动壳（见 §19）。
 - 数据面：`application.yml`（`wrench.i18n.sidecar.*`）—— `bind/port`、`data-dir`、`distribution.*`、`poll.*`、`body.*`、`index.*`、`transform.*`、`proxy.*`。
 - 安全：`I18N_INTERNAL_TOKEN`、`I18N_ADMIN_TOKEN` 通过环境变量注入；仓库不存任何明文凭据。
 
@@ -211,7 +210,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 10. 数据库
 
-11 张表见 `docs/sql/schema.sql`：`i18n_locale`、`i18n_namespace`、`i18n_key`、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`。Mapper XML 位于 `wrench-i18n-control-app/src/main/resources/mybatis/mapper/`（M1 添加）。
+11 张表见 `docs/sql/schema.sql`：`i18n_locale`、`i18n_namespace`、`i18n_key`、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`。Mapper XML 位于 `wrench-i18n-infrastructure/src/main/resources/mybatis/mapper/`。
 
 ---
 
@@ -324,7 +323,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 **扫描隔离（配套修改）**
 
 - 控制面实现类移入 `infrastructure.adapter.{port,repository}.control`、`infrastructure.gateway.control`，全局异常处理移入 `trigger.http.common`。
-- `ControlApplication` 只扫描 `trigger.http.{admin,distribution,common}`、`cases.{catalog,policy,release}`、`domain.{catalog,policy,release,shared}`、`infrastructure.*.control` 与 `config`；不再加载 runtime/代理 Bean，`/inner/v1/transform`、`/api/**` 在控制面返回 404。
+- `ControlApplication`（该无界面启动壳已在 §19 移除，扫描边界由控制台启动类沿用）只扫描 `trigger.http.{admin,distribution,common}`、`cases.{catalog,policy,release}`、`domain.{catalog,policy,release,shared}`、`infrastructure.*.control` 与 `config`；不再加载 runtime/代理 Bean，`/inner/v1/transform`、`/api/**` 在控制面返回 404。
 - 未知路径由 `GlobalExceptionHandler` 处理 `NoResourceFoundException` 返回 HTTP 404 + `Response.fail(NOT_FOUND)`（此前会落到通用异常返回 HTTP 200 + 9999）。
 - `SidecarApplication` 扫描 `trigger.http.{inner,proxy}`、`trigger.job`、`cases.runtime`、`domain.runtime`、`domain.shared`、`infrastructure.*.runtime` 与 `config`。
 
@@ -340,7 +339,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 17. 运维交付说明
 
-- `Dockerfile`：单文件多阶段构建（`maven:3.9-eclipse-temurin-17` → `eclipse-temurin:17-jre`），通过 `--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 选择产物；`.dockerignore` 排除 `target/`、`data/`、IDE 与日志。
+- `Dockerfile`：单文件多阶段构建（`maven:3.9-eclipse-temurin-17` → `eclipse-temurin:17-jre`），仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；`.dockerignore` 排除 `target/`、`data/`、IDE 与日志。控制面镜像由控制台项目构建。
 - `docs/runbook.md`：组件与端口、控制面/数据面配置项、首次部署顺序、发布/回滚/应急总闸命令、`/inner/v1/status` 观测字段、监控告警阈值建议（状态轮询 + 日志关键字 + 代理错误率）、故障处理表、备份恢复与安全清单。
 - 已知边界：管理接口当前未强制鉴权（需内网/网关限制）；代理不处理压缩响应；分发产物丢失时可从 MySQL 数据重新发布生成新版本。
 
@@ -380,6 +379,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 ## 19. 控制台拆分（2026-12-23）
 
 - 管理控制台（登录/用户/角色/菜单 + 国际化配置页面 + 发布回滚界面）独立为 `D:////IdeaProjects////wrench-i18n-console` 项目：4 个控制台后端模块 + 前端 `wrench-i18n-console-web` + 控制台 SQL 都在该项目内，依赖已发布到私服/本地仓库的 `wrench-i18n` 组件核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。
-- 本仓库回归纯组件：核心库 + 无界面控制面启动壳 `wrench-i18n-control-app`（:18081，仅 MySQL，提供管理 API / 发布 / 分发）+ 数据面 `wrench-i18n-sidecar-app`（:18080）+ 薄钩子 `wrench-i18n-gateway-hook`。
-- 依赖规则：核心库、控制面、数据面、钩子均不依赖控制台；控制台单向依赖核心库；控制面与数据面各自可独立部署，不强制引入 Redis 或前端。
+- 本仓库回归纯组件：核心库 + 数据面 `wrench-i18n-sidecar-app`（:18080）+ 薄钩子 `wrench-i18n-gateway-hook`；管理 API / 发布 / 分发实现留在核心库，由控制台进程装配启动。
+- 随后移除无界面控制面启动壳 `wrench-i18n-control-app`：其扫描范围与控制台启动类 `WrenchI18nConsoleApplication` 完全一致，保留即冗余；Dockerfile、README、design、runbook 与侧车默认 `distribution.base-url`（改为 `http://127.0.0.1:8080`）已同步。
+- 依赖规则：核心库、数据面、钩子均不依赖控制台；控制台单向依赖核心库；控制台与数据面各自可独立部署，控制面不再提供独立启动壳。
 - 包名统一：控制台使用 `vip.changpeng.myi18n.console.*`，配置前缀 `console.*`，不再出现原管理后台品牌字样；第三方许可声明随控制台项目保留。

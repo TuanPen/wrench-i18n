@@ -27,7 +27,7 @@ public class SidecarProperties {
 
     @Data
     public static class Distribution {
-        private String baseUrl = "http://127.0.0.1:18081";
+        private String baseUrl = "http://127.0.0.1:8080";
         private Integer connectTimeoutMs = 200;
         private Integer readTimeoutMs = 3000;
         private Integer maxConcurrency = 4;

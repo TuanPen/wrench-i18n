@@ -20,7 +20,7 @@
 
 ## 与管理控制台的关系
 
-管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于 `D://IdeaProjects//wrench-i18n-console`，前端和后台都在那个工程里，通过 Maven 依赖引入本组件的核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。本仓库不包含任何控制台模块，保持纯组件定位：**核心库与控制面、数据面、网关薄钩子都不依赖控制台**。
+管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于 `D://IdeaProjects//wrench-i18n-console`，前端和后台都在那个工程里，通过 Maven 依赖引入本组件的核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。本仓库不包含任何控制台模块，也不单独提供控制面启动壳，保持纯组件定位：**核心库、数据面、网关薄钩子都不依赖控制台**；管理 API、发布/回滚与分发接口的实现仍在核心库（`trigger.http.admin/distribution` + `cases`/`domain`/`infrastructure`），由控制台进程装配启动。
 
 ## 模块
 
@@ -32,8 +32,7 @@ wrench-i18n/
 ├── wrench-i18n-case             # 用例编排
 ├── wrench-i18n-infrastructure   # adapter/{port,repository} · dao(+po) · gateway(+dto) · config
 ├── wrench-i18n-trigger          # http/{admin,inner,distribution,proxy} · job
-├── wrench-i18n-control-app      # 启动壳 1：无界面控制面（管理 API / 发布 / 分发）:18081
-├── wrench-i18n-sidecar-app      # 启动壳 2：数据面 + 代理壳 :18080
+├── wrench-i18n-sidecar-app      # 启动壳：数据面 + 代理壳 :18080
 ├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（hook-core + 过滤器 + 自动装配）
 └── docs/                        # design.md · runbook.md · sql/ · dev-ops/
 ```
@@ -46,22 +45,18 @@ wrench-i18n/
 # 1) 编译并运行单测（当前 61 个：共享内核 25 + 领域 24 + 用例 2 + 基础设施 3 + gateway-hook 7）
 mvn test
 
-# 2) 打包两个启动壳
+# 2) 打包数据面启动壳
 mvn -DskipTests package
 
-# 3) 本地依赖（MySQL 8；MinIO 仅 distribution.type=s3 时需要）
-cd docs/dev-ops && docker compose up -d mysql
+# 3) 启动控制面：使用独立控制台项目（默认 8080，提供管理 API、发布与分发接口）
+#    先按 D://IdeaProjects//wrench-i18n-console/README.md 初始化数据库并执行 mvn -B -DskipTests package 后启动
 
-# 4) 初始化数据库（compose 已自动挂载；手工执行：docker exec -i <mysql容器> mysql -uroot -proot < docs/sql/schema.sql）
-MYSQL_PORT=3306 MYSQL_USER=root MYSQL_PASSWORD=root \
-  java -jar wrench-i18n-control-app/target/wrench-i18n-control-app-1.0.0-SNAPSHOT.jar
-
-# 5) 启动数据面（默认 127.0.0.1:18080，首次启动即从控制面拉取快照；远程多实例改 server.address=0.0.0.0）
+# 4) 启动数据面（默认 127.0.0.1:18080，首次启动即从控制面拉取快照；远程多实例改 server.address=0.0.0.0）
 java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar \
   --wrench.i18n.sidecar.internal-token=smoke-token \
-  --wrench.i18n.sidecar.distribution.base-url=http://127.0.0.1:18081
+  --wrench.i18n.sidecar.distribution.base-url=http://127.0.0.1:8080
 
-# 6) 查看数据面状态（ready/version/应急总闸/已加载分片）
+# 5) 查看数据面状态（ready/version/应急总闸/已加载分片）
 curl -s http://127.0.0.1:18080/inner/v1/status
 ```
 
@@ -97,6 +92,8 @@ wrench:
 - 数据面异常不会返回给用户：转换失败沿用上游原文，只有代理本身不可用才由网关/调用方感知。
 
 ## M1 控制面 API（`/api/v1/admin`，统一返回 `Response<T>`）
+
+> 接口实现位于核心库；运行态由独立控制台项目装配并提供服务（默认 8080，`/api/v1/admin/**` 需控制台登录令牌）。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -161,7 +158,7 @@ wrench:
 
 ## 交付与运维
 
-- 镜像：根目录 `Dockerfile`，`--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 复用；
+- 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
 - Spring Cloud Gateway 薄钩子演示项目：`D://IdeaProjects//wrench-i18n-scg-demo`。
 
