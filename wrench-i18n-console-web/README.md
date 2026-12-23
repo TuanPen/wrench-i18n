@@ -35,12 +35,12 @@ npm run build:prod
 
 ## 与后端的关系
 
-后端位于 `D://RuoYi-Vue-springboot3`（已整合 `wrench-i18n` 控制面代码，模块 `ruoyi-i18n`），管理接口：
+后端位于同一仓库的 `wrench-i18n-console-admin` 等模块（若依底座 + 核心库控制面），管理接口：
 - 若依系统接口：`/system/**`、`/monitor/**`、`/login` 等；
 - 国际化管理接口：`/api/v1/admin/**`；
 - 数据面分发接口：`/inner/v1/distribution/**`。
 
-首次使用需导入：
-1. 若依库表与菜单（`sql/ry_20261117.sql`）；
-2. 国际化表结构（`docs/sql/schema.sql`，来自 wrench-i18n 工程）；
-3. 控制台菜单（`sql/wrench_i18n_console.sql`，见后端 sql 目录）。
+首次使用需导入（脚本在仓库 `docs/sql/console/`，说明见 `docs/console/README.md`）：
+1. 若依库表与菜单（`docs/sql/console/ry_20261117.sql`）；
+2. 国际化表结构（`docs/sql/console/wrench_i18n_tables.sql`）；
+3. 控制台菜单（`docs/sql/console/wrench_i18n_console_menu.sql`）。
