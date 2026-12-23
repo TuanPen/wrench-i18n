@@ -1,0 +1,27 @@
+package vip.changpeng.myi18n.domain.runtime.model.valobj;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * 一次转换的结果；未改动时 body 为空数组（由调用方保留原响应）。
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class TransformResultVO {
+
+    private boolean changed;
+    private String verdict;
+    private String locale;
+    private String version;
+    private byte[] body;
+    @Builder.Default
+    private HeaderDeltaVO delta = HeaderDeltaVO.empty();
+    private int markersResolved;
+    private int missingCount;
+    private long elapsedMs;
+}

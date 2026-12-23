@@ -62,10 +62,15 @@ public class SnapshotBuildServiceImpl implements ISnapshotBuildService {
         boolean materializeFallback = !Boolean.FALSE.equals(command.getMaterializeFallback());
 
         List<String> nsTags = new ArrayList<>();
+        Map<String, String> namespaceMissingPolicies = new LinkedHashMap<>();
+        Map<String, Boolean> embeddedMarkerNamespaces = new LinkedHashMap<>();
         if (command.getNamespaces() != null) {
             for (NamespaceAggregate ns : command.getNamespaces()) {
                 if (ns != null && ns.getNamespace() != null && !Boolean.FALSE.equals(ns.getEnabled())) {
                     nsTags.add(ns.getNamespace());
+                    namespaceMissingPolicies.put(ns.getNamespace(),
+                            ns.getMissingPolicy() == null ? "DEFAULT_LOCALE" : ns.getMissingPolicy().name());
+                    embeddedMarkerNamespaces.put(ns.getNamespace(), Boolean.TRUE.equals(ns.getEmbeddedMarkerEnabled()));
                 }
             }
         }
@@ -161,6 +166,8 @@ public class SnapshotBuildServiceImpl implements ISnapshotBuildService {
                 .locales(localeTags)
                 .namespaces(nsTags)
                 .bucketCounts(bucketCounts)
+                .namespaceMissingPolicies(namespaceMissingPolicies)
+                .embeddedMarkerNamespaces(embeddedMarkerNamespaces)
                 .rules(rulesRef)
                 .mappings(mappingRefs)
                 .shards(shards)

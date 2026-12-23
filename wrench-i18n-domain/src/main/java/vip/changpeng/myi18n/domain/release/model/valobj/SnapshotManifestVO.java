@@ -31,6 +31,12 @@ public class SnapshotManifestVO {
     private List<String> namespaces = new ArrayList<>();
     @Builder.Default
     private Map<String, Integer> bucketCounts = new LinkedHashMap<>();
+    /** 命名空间缺词策略（DEFAULT_LOCALE / EMPTY / READABLE_KEY） */
+    @Builder.Default
+    private Map<String, String> namespaceMissingPolicies = new LinkedHashMap<>();
+    /** 允许字符串内嵌入标记的命名空间 */
+    @Builder.Default
+    private Map<String, Boolean> embeddedMarkerNamespaces = new LinkedHashMap<>();
     private ArtifactRefVO rules;
     @Builder.Default
     private Map<String, ArtifactRefVO> mappings = new LinkedHashMap<>();
