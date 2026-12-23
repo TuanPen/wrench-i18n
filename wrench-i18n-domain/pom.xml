@@ -18,6 +18,15 @@
             <groupId>vip.changpeng</groupId>
             <artifactId>wrench-i18n-types</artifactId>
         </dependency>
+        <!-- 仅用于 @Service/@Component 装配与 @Resource 注入；领域不依赖 Web/ORM/JSON 库 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
