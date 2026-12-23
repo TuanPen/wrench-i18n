@@ -20,7 +20,7 @@
 
 ## 与管理控制台的关系
 
-管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于 `D://IdeaProjects//wrench-i18n-console`，前端和后台都在那个工程里，通过 Maven 依赖引入本组件的核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。本仓库不包含任何控制台模块，也不单独提供控制面启动壳，保持纯组件定位：**核心库、数据面、网关薄钩子都不依赖控制台**；管理 API、发布/回滚与分发接口的实现仍在核心库（`trigger.http.admin/distribution` + `cases`/`domain`/`infrastructure`），由控制台进程装配启动。
+管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于 `D:/IdeaProjects/wrench-i18n-console`，前端和后台都在那个工程里，通过 Maven 依赖引入本组件的核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。本仓库不包含任何控制台模块，也不单独提供控制面启动壳，保持纯组件定位：**核心库、数据面、网关薄钩子都不依赖控制台**；管理 API、发布/回滚与分发接口的实现仍在核心库（`trigger.http.admin/distribution` + `cases`/`domain`/`infrastructure`），由控制台进程装配启动。
 
 ## 模块
 
@@ -49,7 +49,7 @@ mvn test
 mvn -DskipTests package
 
 # 3) 启动控制面：使用独立控制台项目（默认 8080，提供管理 API、发布与分发接口）
-#    先按 D://IdeaProjects//wrench-i18n-console/README.md 初始化数据库并执行 mvn -B -DskipTests package 后启动
+#    先按 D:/IdeaProjects/wrench-i18n-console/README.md 初始化数据库并执行 mvn -B -DskipTests package 后启动
 
 # 4) 启动数据面（默认 127.0.0.1:18080，首次启动即从控制面拉取快照；远程多实例改 server.address=0.0.0.0）
 java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar \
@@ -154,13 +154,13 @@ wrench:
 - 异步调用 + 超时 + 轻量熔断；失败/超时/熔断/数据面无快照一律返回上游原文，不改状态码；
 - 不改业务上游代码；与代理模式同一协议、同一份快照，只是调用位置从数据面转到网关插件。
 
-演示项目（独立目录）：`D://IdeaProjects//wrench-i18n-scg-demo`（Spring Boot 3.2.12 / Spring Cloud 2023.0.3，`demo-gateway:18082` + `demo-upstream:19090`），启动与验证步骤见项目内 `README.md`。
+演示项目（独立目录）：`D:/IdeaProjects/wrench-i18n-scg-demo`（Spring Boot 3.2.12 / Spring Cloud 2023.0.3，`demo-gateway:18082` + `demo-upstream:19090`），启动与验证步骤见项目内 `README.md`。
 
 ## 交付与运维
 
 - 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
-- Spring Cloud Gateway 薄钩子演示项目：`D://IdeaProjects//wrench-i18n-scg-demo`。
+- Spring Cloud Gateway 薄钩子演示项目：`D:/IdeaProjects/wrench-i18n-scg-demo`。
 
 ## 文档
 
@@ -171,5 +171,5 @@ wrench:
 
 ## 相关项目
 
-- 管理控制台（前后端/初始化脚本）：`D://IdeaProjects//wrench-i18n-console`
-- Spring Cloud Gateway 薄钩子演示：`D://IdeaProjects//wrench-i18n-scg-demo`
+- 管理控制台（前后端/初始化脚本）：`D:/IdeaProjects/wrench-i18n-console`
+- Spring Cloud Gateway 薄钩子演示：`D:/IdeaProjects/wrench-i18n-scg-demo`

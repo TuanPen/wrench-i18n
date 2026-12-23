@@ -226,11 +226,11 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 | 里程碑 | 状态 | 内容 / 退出标准 |
 |---|---|---|
-| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`、两个启动壳、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO） |
+| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`、启动壳、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO）；控制面启动壳后于 §19 移除 |
 | **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 6 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
 | **M2 数据面闭环** | ✅ 已完成 | runtime 模型与服务（语言协商/规则判定/标记方言/字段映射/格式/6 段过滤器）、快照同步与本地磁盘缓存、分片惰性加载与 LRU、`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、轮询任务。冒烟：en-US/zh-CN 复数渲染、枚举映射、日期格式化、无标记 miss、未命中/关闭/已翻/压缩 skip、在线发布新版本自动切、应急总闸、回滚旧版、离线缓存启动、无快照 degraded 透传 |
 | **M3 代理接入** | ✅ 已完成 | 代理路由配置与最长前缀匹配、`ProxyController` 转发 + 回程转换 + 流式/超限透传、错误码 404/413/502/504、控制面/数据面扫描隔离。冒烟：en-US/zh-CN 命中、POST 请求体与头过滤、超限/HTML/SSE/gzip/已翻/关闭透传、404/502/504、上游 500 透传 |
-| **可选：SCG 薄钩子** | ✅ 已完成 | `wrench-i18n-gateway-hook`（`HookProperties`/`HookSkipDecider`/`HookClient`/`SimpleCircuitBreaker`/`I18nGatewayHookFilter`/自动装配）+ 独立演示项目 `D://IdeaProjects//wrench-i18n-scg-demo`。冒烟：网关命中翻译、query 覆盖、无标记/HTML/关闭透传、超限自动切流式透传、sidecar 停止时失败透传 |
+| **可选：SCG 薄钩子** | ✅ 已完成 | `wrench-i18n-gateway-hook`（`HookProperties`/`HookSkipDecider`/`HookClient`/`SimpleCircuitBreaker`/`I18nGatewayHookFilter`/自动装配）+ 独立演示项目 `D:/IdeaProjects/wrench-i18n-scg-demo`。冒烟：网关命中翻译、query 覆盖、无标记/HTML/关闭透传、超限自动切流式透传、sidecar 停止时失败透传 |
 | **运维交付** | ✅ 已完成 | 根目录 `Dockerfile`/`.dockerignore`、`docs/runbook.md`（配置、发布/回滚/应急、监控告警、故障处理、备份、安全清单）；旧项目兼容与迁移按需求取消 |
 
 ---
@@ -333,7 +333,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - `POST /api/order/echo?foo=bar&x=1`：上游收到方法/路径/query/body、`X-Custom`、`Cookie`、`Accept-Language` 与 `X-Forwarded-For/Proto`；未收到 `X-Internal-Token`、`X-I18n-*`、`Accept-Encoding`。
 - 超限（>1024B）、HTML、SSE、gzip、上游已带 `X-I18n-Applied`、客户端 `X-I18n: off` 均原样透传且不翻译；大响应 `Content-Length` 保持 4059。
 - 错误：无路由 404、请求体 >1MB 413、上游不可达 502、上游慢于 1s 返回 504、上游 500 透传；query `locale`、cookie `locale` 均按优先级生效；`/inner/v1/status`、`/inner/v1/locale/resolve` 在代理开启时仍可访问。
-- 控制面隔离：`/inner/v1/transform` 与 `/api/order/detail` 在 18081 返回 404；管理接口 `/api/v1/admin/pointer` 正常。
+- 控制面隔离：`/inner/v1/transform` 与 `/api/order/detail` 在当时的控制面启动壳（18081）返回 404；管理接口 `/api/v1/admin/pointer` 正常。
 
 ---
 
@@ -365,7 +365,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 **验证结果**
 
 - 主工程 `mvn test`：61 个单测全部通过（gateway-hook 7 个：路由/准入/大小/标记判断、请求头映射与 Delta 解码、未命中、失败熔断、超时透传）。
-- 演示项目 `D://IdeaProjects//wrench-i18n-scg-demo`（Spring Boot 3.2.12 + Spring Cloud 2023.0.3）：
+- 演示项目 `D:/IdeaProjects/wrench-i18n-scg-demo`（Spring Boot 3.2.12 + Spring Cloud 2023.0.3）：
   - `GET /api/order/detail`（`Accept-Language: en-US`）经网关返回 `Paid / 3 items / Dec 22, 2026 / Cancel order / View details`，响应头含 `Content-Language`、`X-I18n-Applied: 1`、`X-I18n-Status: hit`、`Vary`，`Content-Length` 重算为 244；
   - zh-CN 返回对应中文；query `locale=en-US` 覆盖 `Accept-Language: zh-CN`；
   - 无标记 JSON 返回 `miss` 原文；HTML 响应直接透传；`X-I18n: off` 不调用数据面；
@@ -378,7 +378,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 19. 控制台拆分（2026-12-23）
 
-- 管理控制台（登录/用户/角色/菜单 + 国际化配置页面 + 发布回滚界面）独立为 `D:////IdeaProjects////wrench-i18n-console` 项目：4 个控制台后端模块 + 前端 `wrench-i18n-console-web` + 控制台 SQL 都在该项目内，依赖已发布到私服/本地仓库的 `wrench-i18n` 组件核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。
+- 管理控制台（登录/用户/角色/菜单 + 国际化配置页面 + 发布回滚界面）独立为 `D:/IdeaProjects/wrench-i18n-console` 项目：4 个控制台后端模块 + 前端 `wrench-i18n-console-web` + 控制台 SQL 都在该项目内，依赖已发布到私服/本地仓库的 `wrench-i18n` 组件核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。
 - 本仓库回归纯组件：核心库 + 数据面 `wrench-i18n-sidecar-app`（:18080）+ 薄钩子 `wrench-i18n-gateway-hook`；管理 API / 发布 / 分发实现留在核心库，由控制台进程装配启动。
 - 随后移除无界面控制面启动壳 `wrench-i18n-control-app`：其扫描范围与控制台启动类 `WrenchI18nConsoleApplication` 完全一致，保留即冗余；Dockerfile、README、design、runbook 与侧车默认 `distribution.base-url`（改为 `http://127.0.0.1:8080`）已同步。
 - 依赖规则：核心库、数据面、钩子均不依赖控制台；控制台单向依赖核心库；控制台与数据面各自可独立部署，控制面不再提供独立启动壳。
