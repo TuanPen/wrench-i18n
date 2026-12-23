@@ -25,9 +25,6 @@ public class KeyFormatFilter implements IKeyRuleFilter {
         if (fullKey.length() > 200) {
             throw new AppException(ResponseCode.INVALID_KEY_FORMAT, "key too long: " + fullKey.length());
         }
-        if (command.getLegacyKeys() != null) {
-            command.setLegacyKeys(command.getLegacyKeys().trim());
-        }
         if (command.getDescription() != null) {
             command.setDescription(command.getDescription().trim());
         }

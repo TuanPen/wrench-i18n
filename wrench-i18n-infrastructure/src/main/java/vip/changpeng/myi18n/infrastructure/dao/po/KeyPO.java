@@ -22,8 +22,6 @@ public class KeyPO {
     private String name;
     /** 完整 key：namespace.module.name */
     private String fullKey;
-    /** 旧标记别名，逗号分隔 */
-    private String legacyKeys;
     /** 词条类型：UI / ERROR / CONTENT_META */
     private String keyType;
     /** 说明 */

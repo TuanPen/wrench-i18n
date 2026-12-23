@@ -21,7 +21,6 @@ public class KeySaveRequestDTO {
     private String keyType;
     private String description;
     private String context;
-    private String legacyKeys;
     private Integer maxLength;
     private List<TranslationDTO> translations;
 }

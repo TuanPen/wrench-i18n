@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.2.12 · Maven 多模块
-- 当前进度：**M0–M4 已完成**（`mvn package` 通过，59 个单测通过；控制面/数据面/代理壳冒烟通过；旧数据导入脚本与 `${module.label}` 兼容方言验证通过）
+- 当前进度：**M0–M3 已完成**（`mvn package` 通过，54 个单测通过；控制面/数据面/代理壳冒烟通过）；另交付 `Dockerfile` 与运维手册；不包含旧项目兼容/迁移
 
 ## 设计决策
 
@@ -14,7 +14,7 @@
 | 词典存储/分发 | 控制面 MySQL 存草稿/规则；快照产物按 `sha256` 内容寻址写**本地目录**（默认）或 **S3 兼容对象存储（MinIO）**；数据面经分发接口 HTTP 拉取。**不使用配置中心**，v1 不使用 Redis |
 | 大词库 | 按 `(namespace, locale, bucket)` 分片、只传变化分片、侧车本地盘缓存 + 内存 LRU + 惰性编译 |
 | 失败策略 | 翻译侧任何异常一律原样透传；生产不泄露原始标记；应急总闸秒级生效 |
-| 旧项目 | 原 `D:\IdeaProjects\myi18n` 不修改，不复用其实现；旧数据 M4 通过导入脚本迁移 |
+| 旧项目 | 全新设计，不兼容旧 myi18n 的标记、旧语言头与旧表；统一使用 `$i18n{namespace.module.name}` 与 BCP 47 语言标签 |
 
 完整设计见 [`docs/design.md`](docs/design.md)，表结构见 [`docs/sql/schema.sql`](docs/sql/schema.sql)。
 
@@ -38,7 +38,7 @@ wrench-i18n/
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 59 个：共享内核 25 + 领域 29 + 用例 2 + 基础设施 3）
+# 1) 编译并运行单测（当前 54 个：共享内核 25 + 领域 24 + 用例 2 + 基础设施 3）
 mvn test
 
 # 2) 打包两个启动壳
@@ -119,15 +119,6 @@ wrench:
 | `/inner/v1/status` | 版本、应急标志、缓存状态 |
 | `/api/**`（按 `proxy.routes` 配置） | 代理入口：转发上游 → 回程转换 → 返回 |
 
-## 旧数据迁移（M4）
-
-旧 `t_i18n_allocate` → 新 `i18n_key` / `i18n_translation` 的导入脚本见 [`docs/migration/import_legacy_i18n.sql`](docs/migration/import_legacy_i18n.sql)：
-
-- 语言码 `CN/US/GB` → `zh-CN/en-US/en-GB`；`to_web=1` → `web`，`module=exception` → `err`，其余 → `default`；
-- 旧 `${module.label}` 写入 `legacy_keys` 并随快照构建进 `legacyAliases` 索引；数据面 `LegacyMarkerDialectStrategy` 只替换索引中存在的旧标记，用户内容里的 `${快递柜}` 等原样保留；
-- 导入过程产生的问题（未知语言码、超长译文、规范化后 key 冲突）汇总在 `tmp_legacy_issues` 输出中；
-- 下线步骤、灰度顺序与回滚点见 [`docs/migration/decommission-checklist.md`](docs/migration/decommission-checklist.md)。
-
 ## 交付与运维
 
 - 镜像：根目录 `Dockerfile`，`--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 复用；
@@ -139,5 +130,3 @@ wrench:
 - [数据库表结构](docs/sql/schema.sql)
 - [本地依赖 compose（MySQL + MinIO）](docs/dev-ops/docker-compose.yml)
 - [运维手册（Runbook）](docs/runbook.md)
-- [旧数据导入脚本](docs/migration/import_legacy_i18n.sql)
-- [旧服务下线清单](docs/migration/decommission-checklist.md)

@@ -28,7 +28,6 @@ public class KeyAggregate {
     private String module;
     private String name;
     private String fullKey;
-    private String legacyKeys;
     private KeyTypeEnumVO keyType;
     private String description;
     private String context;

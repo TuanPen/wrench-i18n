@@ -3,10 +3,10 @@
 <mapper namespace="vip.changpeng.myi18n.infrastructure.dao.IKeyDao">
 
     <insert id="insert" parameterType="vip.changpeng.myi18n.infrastructure.dao.po.KeyPO" useGeneratedKeys="true" keyProperty="id">
-        insert into i18n_key (namespace, module, name, full_key, legacy_keys, key_type, description, context,
+        insert into i18n_key (namespace, module, name, full_key, key_type, description, context,
                               placeholder_sig, max_length, lifecycle, row_version, created_by, create_time,
                               updated_by, update_time)
-        values (#{namespace}, #{module}, #{name}, #{fullKey}, #{legacyKeys}, #{keyType}, #{description}, #{context},
+        values (#{namespace}, #{module}, #{name}, #{fullKey}, #{keyType}, #{description}, #{context},
                 #{placeholderSig}, #{maxLength}, #{lifecycle}, #{rowVersion}, #{createdBy}, #{createTime},
                 #{updatedBy}, #{updateTime})
     </insert>
@@ -17,7 +17,6 @@
             module = #{module},
             name = #{name},
             full_key = #{fullKey},
-            legacy_keys = #{legacyKeys},
             key_type = #{keyType},
             description = #{description},
             context = #{context},

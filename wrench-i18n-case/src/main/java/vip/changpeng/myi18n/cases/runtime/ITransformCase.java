@@ -9,5 +9,5 @@ public interface ITransformCase {
     TransformResultDTO transform(TransformCommandDTO command);
 
     LocaleResolveResultDTO resolveLocale(String explicitLocale, String userLocale, String cookieLocale,
-                                         String acceptLanguage, String legacyLanguage, String routeDefaultLocale);
+                                         String acceptLanguage, String routeDefaultLocale);
 }

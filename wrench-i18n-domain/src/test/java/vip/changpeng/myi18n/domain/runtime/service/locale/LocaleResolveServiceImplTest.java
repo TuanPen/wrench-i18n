@@ -43,7 +43,7 @@ class LocaleResolveServiceImplTest {
     }
 
     @Test
-    void acceptLanguageWeightedWithLegacyAliasFallback() {
+    void acceptLanguageWeightedFallsBackToLanguageMatch() {
         TransformCommandEntity cmd = TransformCommandEntity.builder()
                 .acceptLanguage("fr-FR,en;q=0.8,zh;q=0.5")
                 .globalDefaultLocale("zh-CN")
@@ -52,15 +52,6 @@ class LocaleResolveServiceImplTest {
         assertEquals("en-US", ctx.getResolved());
         assertTrue(ctx.getChain().contains("en-US"));
         assertTrue(ctx.getChain().contains("zh-CN"));
-    }
-
-    @Test
-    void legacyHeaderAliasCnMapsToZhCn() {
-        TransformCommandEntity cmd = TransformCommandEntity.builder()
-                .legacyLanguage("CN")
-                .globalDefaultLocale("zh-CN")
-                .build();
-        assertEquals("zh-CN", service.resolve(cmd, snapshot()).getResolved());
     }
 
     @Test

@@ -2,7 +2,7 @@
 
 > 代码根：`D:\IdeaProjects\wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
 > 规范：`xfg-ddd-skills`（Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包）
-> 状态：**M0–M4 全部完成**（`mvn package` 通过，59 个单测；控制面/数据面/代理壳冒烟通过；旧数据导入脚本、`${module.label}` 兼容方言与导入后转换验证通过）
+> 状态：**M0–M3 已完成**（`mvn package` 通过，54 个单测；控制面/数据面/代理壳冒烟通过）；另交付 `Dockerfile`、`docs/runbook.md` 运维手册；不包含旧项目兼容/迁移
 
 ---
 
@@ -10,7 +10,7 @@
 
 | # | 决策 | 说明 |
 |---|---|---|
-| D1 | **全新工程，不修改旧项目** | 目录 `D:\IdeaProjects\wrench-i18n`，与 `D:\IdeaProjects\myi18n` 无代码依赖；旧数据后续用导入脚本迁移（M4） |
+| D1 | **全新工程，不兼容旧项目** | 目录 `D:/IdeaProjects/wrench-i18n`，与 `D:/IdeaProjects/myi18n` 无代码与数据依赖；只使用 `$i18n{namespace.module.name}` 与 BCP 47 语言标签，不兼容旧标记/旧语言头/旧表 |
 | D2 | **包名 `vip.changpeng.myi18n`** | 所有模块统一；groupId `vip.changpeng`，artifactId `wrench-i18n[-module]` |
 | D3 | **接入形态 = 翻译代理壳** | 扳手网关**没有**响应后置扩展点，也**不能**缓冲响应 → B 方案的"网关薄钩子"放不进去。改为：网关零代码，只把需要国际化的路由目标指向数据面；数据面转发到原上游并在回程执行同一转换管线。标准 `POST /inner/v1/transform` 接口仍保留，将来网关支持钩子可无缝切回 |
 | D4 | **快照分发：本地目录 + 分发接口为默认，另支持开源对象存储（S3 兼容 / MinIO）** | 控制面 `distribution.type=local|s3`；数据面始终只访问 `distribution.base-url` 的 HTTP 分发接口（控制面从本地目录读文件，或从 S3 流式转发），数据面不持有对象存储凭据 |
@@ -85,7 +85,7 @@ wrench-i18n/
 | `catalog` | `KeyAggregate`（译文状态机 DRAFT→REVIEWED、废弃、占位符签名）、`LocaleRegistryAggregate`（别名、回退、方向、回退成环校验）、`NamespaceAggregate`（缺失策略、嵌入标记开关）、`TranslationEntity` | `IKeyService` + 校验责任链（`KeyFormatFilter` → `TemplateSyntaxFilter` → `PlaceholderConsistencyFilter` → `LengthBudgetFilter`）、`ILocaleRegistryService`、`INamespaceService` |
 | `policy` | `RuleSetAggregate`（有序规则）、`RuleEntity`（`RuleConditionVO`/`RuleActionVO`）、`MappingSetAggregate`（精确值、冲突校验） | `IRuleService`（遮蔽/不可达检测）、`IMappingService` |
 | `release` | `ReleaseAggregate`（不可变版本 READY/FAILED）、`ActivePointerAggregate`（`activate`/`rollbackTo`/`setEmergency` 走 CAS）、`AuditRecordEntity` | `IReleaseService`、`ISnapshotBuildService`（按 `(ns, locale, bucket)` 流式构建、内容寻址）、`IReleaseValidateService` + 7 个 GateFilter |
-| `runtime` | `CompiledSnapshotAggregate`（只读）、`LocaleContextVO`、`RuleDecisionVO`、`TransformCommandEntity`、`TransformContextEntity`、`TransformResultVO`、`HeaderDeltaVO` | `ILocaleResolveService`、`ISnapshotManageService`、`ISnapshotCompileService`、`IRuleDecisionService`、`ITransformService`（6 段责任链：`AdmissionFilter` → `MarkerScanFilter` → `RenderFilter` → `MappingFilter` → `FormatFilter` → `RewriteFilter`）、`IFormatService`、标记方言策略（`I18nMarkerDialectStrategy`、兼容 `LegacyMarkerDialectStrategy`） |
+| `runtime` | `CompiledSnapshotAggregate`（只读）、`LocaleContextVO`、`RuleDecisionVO`、`TransformCommandEntity`、`TransformContextEntity`、`TransformResultVO`、`HeaderDeltaVO` | `ILocaleResolveService`、`ISnapshotManageService`、`ISnapshotCompileService`、`IRuleDecisionService`、`ITransformService`（6 段责任链：`AdmissionFilter` → `MarkerScanFilter` → `RenderFilter` → `MappingFilter` → `FormatFilter` → `RewriteFilter`）、`IFormatService`、标记方言策略（`I18nMarkerDialectStrategy`） |
 | 共享内核 | `LocaleTagVO`、`MessageTemplateVO`、`PlaceholderSignatureVO`、`PlaceholderKindEnumVO` | `LocaleTagVO.fallbackChain()`（精确→去地区→去文字）；`MessageTemplateVO` 解析/校验/线程安全渲染（ICU 子集：`{x}`、number/date/time、plural/select/selectordinal、`#`、转义 `\{`/`\}`/`\\`）；签名比对只看参数名+种类（复数类别因语言而异，不纳入比对） |
 
 **两条显式 ADR 例外**（其余严格遵循技能包结构，禁止 `persistent/`）：
@@ -130,7 +130,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
                    （/inner/** 与 /api/v1/** 永远不走代理；未命中任何代理路由 → 404）
                 ② 语言信号采集（来自客户端请求，不信任上游）：
                    query locale/lang > X-Locale > 用户偏好头（可由扳手网关注入，如 X-User-Locale）
-                   > cookie locale > Accept-Language > 旧 language 头 > 路由默认 > 全局默认
+                   > cookie locale > Accept-Language > 路由默认 > 全局默认
                    （规则里配置的 header 名可在 proxy 配置中改名）
                 ③ 转发原上游：方法、路径、query、请求体、业务头（剔除 hop-by-hop 与内部头）
                    Content-Encoding 原样透传；不缓存请求体
@@ -194,7 +194,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 |---|---|
 | 标记 | `$i18n{key}` / `$i18n{key; n=3, name="Tom"}`；key = `namespace.module.name`；转义 `$$i18n{`；渲染产物不再扫描 |
 | 模板 | ICU 子集：`{arg}`、`{arg, number[, integer|percent|currency|pattern]}`、`{arg, date|time[, short|medium|long|full|pattern]}`、`plural`、`select`、`selectordinal`、`#`；长度 ≤ 1000、参数 ≤ 16、嵌套 ≤ 4；plural 类必须含 `other` |
-| 语言优先级 | query `locale`/`lang` > `X-Locale` > 用户偏好 > cookie `locale` > `Accept-Language` > 旧 `language` 头（`CN→zh-CN`、`US→en-US`、`GB→en-GB`） > 路由默认 > 全局默认 |
+| 语言优先级 | query `locale`/`lang` > `X-Locale` > 用户偏好 > cookie `locale` > `Accept-Language` > 路由默认 > 全局默认（均为 BCP 47 标签） |
 | 回退链 | 精确 → 去地区 → 去文字 → 语言（注册表变体映射：`zh-TW→zh-Hant`、`zh-CN→zh-Hans` 等） |
 | 响应头 | `Content-Language`、`Vary`、`X-I18n-Applied: {version}`、`X-I18n-Status`（可选） |
 | 管理 API | `/api/v1/admin/{namespaces,locales,keys,rules,mapping-sets,releases,pointer,audits,simulate}`（统一 `Response<T>`） |
@@ -211,15 +211,15 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 10. 数据库
 
-11 张表见 `docs/sql/schema.sql`：`i18n_locale`、`i18n_namespace`、`i18n_key`（含 `legacy_keys` 兼容旧标记）、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`。Mapper XML 位于 `wrench-i18n-control-app/src/main/resources/mybatis/mapper/`（M1 添加）。
+11 张表见 `docs/sql/schema.sql`：`i18n_locale`、`i18n_namespace`、`i18n_key`、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`。Mapper XML 位于 `wrench-i18n-control-app/src/main/resources/mybatis/mapper/`（M1 添加）。
 
 ---
 
 ## 11. 与旧项目 myi18n 的关系
 
-- 原 `D:\IdeaProjects\myi18n` **不做任何修改**。
-- 不复用旧实现（`TranslationAspect`、`I18nUtils` 正则替换、`MyRedisCacheImpl` 双 key、`TimerTask`）；M4 提供 `t_i18n_allocate → i18n_*` 导入脚本与 `legacy_keys` 兼容方言。
-- 旧明文凭据（旧仓库 `application-dev/prod.yml`）需自行轮换，与新工程无关。
+- 原 `D:/IdeaProjects/myi18n` **不做任何修改**，也不做数据或标记兼容。
+- 新组件只使用现代标记 `$i18n{namespace.module.name}`、BCP 47 语言标签（`zh-CN`、`en-US` 等）与独立表结构；旧系统的 `${module.label}`、`language: CN/US/GB`、`t_i18n_allocate` 不导入、不解析。
+- 旧项目的实现（`TranslationAspect`、`I18nUtils`、`MyRedisCacheImpl`、`TimerTask`）仅作为设计反例参考，不复用。
 
 ---
 
@@ -227,11 +227,11 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 | 里程碑 | 状态 | 内容 / 退出标准 |
 |---|---|---|
-| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`（现共 34 个单测全部通过）、两个启动壳、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO） |
-| **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 7 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
+| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`、两个启动壳、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO） |
+| **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 6 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
 | **M2 数据面闭环** | ✅ 已完成 | runtime 模型与服务（语言协商/规则判定/标记方言/字段映射/格式/6 段过滤器）、快照同步与本地磁盘缓存、分片惰性加载与 LRU、`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、轮询任务。冒烟：en-US/zh-CN 复数渲染、枚举映射、日期格式化、无标记 miss、未命中/关闭/已翻/压缩 skip、在线发布新版本自动切、应急总闸、回滚旧版、离线缓存启动、无快照 degraded 透传 |
 | **M3 代理接入** | ✅ 已完成 | 代理路由配置与最长前缀匹配、`ProxyController` 转发 + 回程转换 + 流式/超限透传、错误码 404/413/502/504、控制面/数据面扫描隔离。冒烟：en-US/zh-CN 命中、POST 请求体与头过滤、超限/HTML/SSE/gzip/已翻/关闭透传、404/502/504、上游 500 透传 |
-| **M4 迁移与收尾** | ✅ 已完成 | `docs/migration/import_legacy_i18n.sql` 导入脚本、快照 `legacyAliases` 索引与 `LegacyMarkerDialectStrategy` 兼容方言、`docs/migration/decommission-checklist.md` 下线清单、`docs/runbook.md` 运维/监控手册、根目录 `Dockerfile`。冒烟：旧样例 16 行导入 16 key/32 译文/0 issue，发布后 en-US/zh-CN 旧标记转换正确，未知 `${快递柜}` 原样保留 |
+| **运维交付** | ✅ 已完成 | 根目录 `Dockerfile`/`.dockerignore`、`docs/runbook.md`（配置、发布/回滚/应急、监控告警、故障处理、备份、安全清单）；旧项目兼容与迁移按需求取消 |
 
 ---
 
@@ -337,28 +337,8 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ---
 
-## 17. M4 迁移收尾实现说明
+## 17. 运维交付说明
 
-**导入脚本（`docs/migration/import_legacy_i18n.sql`）**
-
-- 输入：同实例 `myi18n.t_i18n_allocate`（旧库名不同时按脚本文档调整来源前缀）；可重复执行（按 `full_key` 与 `(key_id, locale, channel, tenant)` upsert）。
-- 语言码映射：`CN→zh-CN`、`US→en-US`、`GB→en-GB`（同时 `INSERT IGNORE` 对应 `i18n_locale`）；其它旧语言码记 `UNKNOWN_LOCALE` issue 并跳过。
-- 命名空间：`to_web=1 → web`；`module=exception → err`；其余 `→ default`。
-- 命名规范化：module/label 转小写、非 `[a-z0-9_]` 折叠为 `_`、去首尾 `_`、首字符非字母加前缀（module `m_`，name `k_`）、截断 48 字符；规范化后 `full_key` 冲突的整组跳过并记 `DUPLICATE_FULL_KEY`。
-- 旧标记写入 `legacy_keys`：`module.label`；旧 module 为空时同时写入 `.label,label` 两种别名。
-- 译文：`PLAIN / IMPORT / REVIEWED`，旧值含 `{}` 由快照构建期转义，运行时统一按模板解析；超过 1000 字符记 `VALUE_TOO_LONG` 并跳过。
-- 输出统计与 issues 明细；旧文本键值对（如 `category.@9999`）统一映射到可读新 key（如 `default.category.k_9999`）。
-
-**旧标记兼容方言**
-
-- manifest 新增可选 `legacyAliases` blob（`{"aliases": {"module.label": "ns.module.name"}}`），仅当存在 `legacy_keys` 时生成；数据面同步时与规则/映射一样按 sha256 补拉、校验、加入 `CompiledSnapshotAggregate`。
-- `MarkerScanFilter` 在存在旧索引时把 `${` 也视作潜在标记前缀；`RenderFilter` 先按 `$i18n{}` 解析，未命中再走 `LegacyMarkerDialectStrategy`。
-- `LegacyMarkerDialectStrategy` 仅替换能在 `legacyAliases` 查到的 `${...}`（原样保留未知 `${快递柜}` 等用户内容）；替换后的 token 使用新 `fullKey`，复用同一套分片查找、回退、缺词策略与内嵌标记开关（整值旧标记始终允许，内嵌需命名空间 `embeddedMarkerEnabled=true`）。
-- 旧标记不写回新文案；新业务继续使用 `$i18n{namespace.module.name}`。
-
-**运维交付**
-
-- `Dockerfile`：单文件多阶段构建，`--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 选择产物；运行镜像 `eclipse-temurin:17-jre`；`.dockerignore` 排除构建产物、本地缓存与密钥无关文件。
-- `docs/runbook.md`：组件/端口、配置项、首次部署顺序、发布/回滚/应急总闸操作、`/inner/v1/status` 观测字段、监控告警阈值建议（状态轮询 + 日志关键字 + 代理错误率）、故障处理表、备份恢复、安全清单。
-- `docs/migration/decommission-checklist.md`：迁移前盘点、环境就绪、导入检查、灰度与并行验证、旧服务停写/切读/下线/安全收尾、各阶段回滚点、验收清单。
-- 已知边界：管理接口当前未强制鉴权（需内网/网关限制）；代理未做压缩；分发产物丢失时可重新发布重建。
+- `Dockerfile`：单文件多阶段构建（`maven:3.9-eclipse-temurin-17` → `eclipse-temurin:17-jre`），通过 `--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 选择产物；`.dockerignore` 排除 `target/`、`data/`、IDE 与日志。
+- `docs/runbook.md`：组件与端口、控制面/数据面配置项、首次部署顺序、发布/回滚/应急总闸命令、`/inner/v1/status` 观测字段、监控告警阈值建议（状态轮询 + 日志关键字 + 代理错误率）、故障处理表、备份恢复与安全清单。
+- 已知边界：管理接口当前未强制鉴权（需内网/网关限制）；代理不处理压缩响应；分发产物丢失时可从 MySQL 数据重新发布生成新版本。

@@ -23,7 +23,6 @@ public class KeyValidateCommandEntity {
     private String keyType;
     private String description;
     private String context;
-    private String legacyKeys;
     private Integer maxLength;
     private List<TranslationEntity> translations;
     private String operator;

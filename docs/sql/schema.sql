@@ -42,7 +42,6 @@ CREATE TABLE IF NOT EXISTS `i18n_key`
     `module`          VARCHAR(64)  NOT NULL COMMENT '模块名，分桶依据',
     `name`            VARCHAR(64)  NOT NULL COMMENT '词条名',
     `full_key`        VARCHAR(200) NOT NULL COMMENT '完整 key：namespace.module.name',
-    `legacy_keys`     VARCHAR(512) NOT NULL DEFAULT '' COMMENT '旧标记别名，逗号分隔，如 ${category.#9999}',
     `key_type`        VARCHAR(16)  NOT NULL DEFAULT 'UI' COMMENT '词条类型：UI / ERROR / CONTENT_META',
     `description`     VARCHAR(255) NOT NULL DEFAULT '' COMMENT '说明',
     `context`         VARCHAR(255) NOT NULL DEFAULT '' COMMENT '使用场景说明，供译者参考',

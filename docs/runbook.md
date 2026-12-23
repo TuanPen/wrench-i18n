@@ -67,7 +67,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 
 1. 创建 MySQL 库并执行 `docs/sql/schema.sql`。
 2. 启动控制面，确认 `GET /api/v1/admin/pointer` 返回正常。
-3. 配置命名空间、语言、词条、规则、映射集；需要迁移旧数据时执行 `docs/migration/import_legacy_i18n.sql`。
+3. 配置命名空间、语言、词条、规则、映射集。
 4. `POST /api/v1/admin/releases/validate` 通过后 `POST /api/v1/admin/releases/publish`。
 5. 启动数据面，检查 `GET /inner/v1/status`：`ready=true` 且 `version` 为刚发布的版本。
 6. 网关把目标路由指向数据面（同机 `127.0.0.1:18080`，远程多实例用内网 Service/地址列表）；数据面 `proxy.routes` 配好路径前缀到原上游。
@@ -152,4 +152,4 @@ curl -s http://127.0.0.1:18081/api/v1/admin/releases
 - 数据面默认监听回环；远程模式需用内网/安全组限制仅网关可达，不要暴露公网。
 - 管理接口（`/api/v1/admin/**`）当前未强制鉴权：生产须放在内网或由网关做鉴权/白名单，并保留操作人 `X-Operator` 审计。
 - 分发接口 `GET /inner/v1/distribution/**` 已校验 `X-Internal-Token`；控制面端口不要直接暴露公网。
-- 旧系统明文数据库/Redis 凭据必须轮换，详见 `docs/migration/decommission-checklist.md`。
+- 数据库、Redis 等基础设施凭据不要写入仓库或镜像，定期轮换并限制来源网段。

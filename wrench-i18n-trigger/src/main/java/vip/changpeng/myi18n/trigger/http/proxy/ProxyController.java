@@ -227,7 +227,6 @@ public class ProxyController {
                 .userLocale(request.getHeader("X-I18n-User-Locale"))
                 .cookieLocale(cookieLocale(request.getHeader("Cookie")))
                 .acceptLanguage(request.getHeader("Accept-Language"))
-                .legacyLanguage(request.getHeader("language"))
                 .routeDefaultLocale(route.getDefaultLocale())
                 .body(body)
                 .build();

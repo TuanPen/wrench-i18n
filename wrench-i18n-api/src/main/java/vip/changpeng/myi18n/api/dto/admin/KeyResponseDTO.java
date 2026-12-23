@@ -18,7 +18,6 @@ public class KeyResponseDTO {
     private String module;
     private String name;
     private String fullKey;
-    private String legacyKeys;
     private String keyType;
     private String description;
     private String context;

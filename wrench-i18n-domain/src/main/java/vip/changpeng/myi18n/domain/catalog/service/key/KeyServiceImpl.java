@@ -61,9 +61,6 @@ public class KeyServiceImpl implements IKeyService {
         String operator = operatorOf(command.getOperator());
         KeyAggregate existing = command.getId() == null ? null : require(command.getId());
 
-        if (command.getLegacyKeys() == null && existing != null) {
-            command.setLegacyKeys(existing.getLegacyKeys());
-        }
         if (command.getMaxLength() == null && existing != null) {
             command.setMaxLength(existing.getMaxLength());
         }
@@ -104,7 +101,6 @@ public class KeyServiceImpl implements IKeyService {
         aggregate.setModule(command.getModule());
         aggregate.setName(command.getName());
         aggregate.setFullKey(fullKey);
-        aggregate.setLegacyKeys(nullToEmpty(command.getLegacyKeys()));
         aggregate.setKeyType(KeyTypeEnumVO.valueOf(command.getKeyType()));
         aggregate.setDescription(nullToEmpty(command.getDescription()));
         aggregate.setContext(nullToEmpty(command.getContext()));
@@ -221,7 +217,6 @@ public class KeyServiceImpl implements IKeyService {
                 .keyType(aggregate.getKeyType().name())
                 .description(aggregate.getDescription())
                 .context(aggregate.getContext())
-                .legacyKeys(aggregate.getLegacyKeys())
                 .maxLength(aggregate.getMaxLength())
                 .translations(translations)
                 .operator(operator)

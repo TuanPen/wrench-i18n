@@ -54,7 +54,6 @@ public class TransformCaseImpl implements ITransformCase {
                 .userLocale(source.getUserLocale())
                 .cookieLocale(source.getCookieLocale())
                 .acceptLanguage(source.getAcceptLanguage())
-                .legacyLanguage(source.getLegacyLanguage())
                 .routeDefaultLocale(source.getRouteDefaultLocale())
                 .globalDefaultLocale(defaultLocale)
                 .build();
@@ -77,14 +76,12 @@ public class TransformCaseImpl implements ITransformCase {
 
     @Override
     public LocaleResolveResultDTO resolveLocale(String explicitLocale, String userLocale, String cookieLocale,
-                                                String acceptLanguage, String legacyLanguage,
-                                                String routeDefaultLocale) {
+                                                String acceptLanguage, String routeDefaultLocale) {
         TransformCommandEntity command = TransformCommandEntity.builder()
                 .explicitLocale(explicitLocale)
                 .userLocale(userLocale)
                 .cookieLocale(cookieLocale)
                 .acceptLanguage(acceptLanguage)
-                .legacyLanguage(legacyLanguage)
                 .routeDefaultLocale(routeDefaultLocale)
                 .globalDefaultLocale(defaultLocale)
                 .build();

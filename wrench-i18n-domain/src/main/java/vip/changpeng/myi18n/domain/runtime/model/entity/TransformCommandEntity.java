@@ -34,7 +34,6 @@ public class TransformCommandEntity {
     private String userLocale;
     private String cookieLocale;
     private String acceptLanguage;
-    private String legacyLanguage;
     private String routeDefaultLocale;
     private String globalDefaultLocale;
 }

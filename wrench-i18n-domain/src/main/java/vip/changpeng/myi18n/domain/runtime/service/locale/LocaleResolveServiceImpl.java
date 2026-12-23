@@ -11,24 +11,14 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 /**
- * 语言协商：显式参数 > 用户偏好 > cookie > Accept-Language > 旧 language 头 > 路由默认 > 全局默认。
- * 兼容旧代码别名（CN/US/GB 等）并归一到注册语言；未知语言回落到默认语言。
+ * 语言协商：显式参数 > 用户偏好 > cookie > Accept-Language > 路由默认 > 全局默认。
+ * 归一到注册语言；未知语言回落到默认语言。
  */
 @Service
 public class LocaleResolveServiceImpl implements ILocaleResolveService {
-
-    private static final Map<String, String> LEGACY_ALIASES = Map.ofEntries(
-            Map.entry("CN", "zh-CN"), Map.entry("US", "en-US"), Map.entry("GB", "en-GB"),
-            Map.entry("UK", "en-GB"), Map.entry("JP", "ja-JP"), Map.entry("KR", "ko-KR"),
-            Map.entry("TW", "zh-TW"), Map.entry("HK", "zh-HK"), Map.entry("FR", "fr-FR"),
-            Map.entry("DE", "de-DE"), Map.entry("ES", "es-ES"), Map.entry("BR", "pt-BR"),
-            Map.entry("PT", "pt-PT"), Map.entry("RU", "ru-RU"), Map.entry("IT", "it-IT"),
-            Map.entry("SA", "ar-SA"), Map.entry("AE", "ar-AE")
-    );
 
     private static final Set<String> RTL_LANGUAGES = Set.of("ar", "he", "iw", "fa", "ur", "yi", "ps", "sd", "ug");
 
@@ -46,7 +36,6 @@ public class LocaleResolveServiceImpl implements ILocaleResolveService {
             addIfPresent(candidates, command.getUserLocale());
             addIfPresent(candidates, command.getCookieLocale());
             candidates.addAll(parseAcceptLanguage(command.getAcceptLanguage()));
-            addIfPresent(candidates, command.getLegacyLanguage());
             addIfPresent(candidates, command.getRouteDefaultLocale());
         }
         addIfPresent(candidates, command == null ? null : command.getGlobalDefaultLocale());
@@ -150,10 +139,6 @@ public class LocaleResolveServiceImpl implements ILocaleResolveService {
             return null;
         }
         String value = raw.trim();
-        String upper = value.toUpperCase(Locale.ROOT);
-        if (LEGACY_ALIASES.containsKey(upper)) {
-            return LEGACY_ALIASES.get(upper);
-        }
         try {
             return LocaleTagVO.parse(value).getTag();
         } catch (RuntimeException e) {

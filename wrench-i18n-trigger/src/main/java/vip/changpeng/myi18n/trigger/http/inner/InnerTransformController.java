@@ -58,7 +58,6 @@ public class InnerTransformController {
                 .userLocale(request.getHeader("X-I18n-User-Locale"))
                 .cookieLocale(cookieLocale(request.getHeader("Cookie")))
                 .acceptLanguage(request.getHeader("Accept-Language"))
-                .legacyLanguage(request.getHeader("language"))
                 .routeDefaultLocale(request.getHeader("X-I18n-Route-Locale"))
                 .body(body)
                 .build();
@@ -96,7 +95,6 @@ public class InnerTransformController {
                 request.getHeader("X-I18n-User-Locale"),
                 cookieLocale(request.getHeader("Cookie")),
                 request.getHeader("Accept-Language"),
-                request.getHeader("language"),
                 request.getHeader("X-I18n-Route-Locale"));
     }
 
