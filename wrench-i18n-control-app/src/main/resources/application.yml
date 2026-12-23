@@ -3,8 +3,19 @@ server:
 spring:
   application:
     name: wrench-i18n-control
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/wrench_i18n?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:root}
   jackson:
     default-property-inclusion: non_null
+
+mybatis:
+  mapper-locations: classpath:mybatis/mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    jdbc-type-for-null: "NULL"
 
 wrench:
   i18n:
@@ -12,13 +23,20 @@ wrench:
       internal-token: ${I18N_INTERNAL_TOKEN:}
       admin-token: ${I18N_ADMIN_TOKEN:}
       distribution:
-        type: local            # local | s3（MinIO / S3 兼容对象存储，M1 起支持）
+        type: local            # local | s3（MinIO / S3 兼容）
         local-dir: ./data/distribution
+        s3:
+          endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
+          access-key: ${MINIO_ACCESS_KEY:minioadmin}
+          secret-key: ${MINIO_SECRET_KEY:minioadmin}
+          bucket: ${MINIO_BUCKET:wrench-i18n}
+          region: ${MINIO_REGION:us-east-1}
       release:
-        retention-versions: 5
-        retention-days: 7
-        shard:
-          max-keys: 5000
-          max-bytes: 524288
+        scope: default
+        default-locale: zh-CN
+        max-shard-keys: 5000
+        max-shard-bytes: 524288
         materialize-fallback: true
         require-reviewed: false
+        retention-versions: 5
+        retention-days: 7

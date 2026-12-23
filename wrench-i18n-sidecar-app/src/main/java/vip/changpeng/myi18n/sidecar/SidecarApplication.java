@@ -4,11 +4,16 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
- * 数据面启动壳：语言协商 + 规则判定 + 转换管线 + 快照缓存；
- * 同时提供代理入口（网关把需国际化的路由指向本服务，回程转换）。
- * <p>M0 阶段仅骨架；M1/M2 起限定包扫描边界并排除数据源自动配置。
+ * 数据面启动壳：代理入口 + 转换服务，不接数据库。
+ * M2 起扫描范围加入 inner/proxy Trigger、runtime 用例与领域、数据面适配器。
  */
-@SpringBootApplication(scanBasePackages = "vip.changpeng.myi18n")
+@SpringBootApplication(
+        scanBasePackages = "vip.changpeng.myi18n.sidecar",
+        excludeName = {
+                "org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration",
+                "org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration",
+                "org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration"
+        })
 public class SidecarApplication {
 
     public static void main(String[] args) {
