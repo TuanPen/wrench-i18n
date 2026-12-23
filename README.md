@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.2.12 · Maven 多模块
-- 当前进度：**M0–M3 已完成**（`mvn package` 通过，55 个单测通过；控制面完成 MySQL local/s3 冒烟，数据面完成热更新/回滚/应急/降级/离线缓存冒烟，代理壳完成转发/回程翻译/透传/错误码冒烟）；M4 迁移收尾待做
+- 当前进度：**M0–M4 已完成**（`mvn package` 通过，59 个单测通过；控制面/数据面/代理壳冒烟通过；旧数据导入脚本与 `${module.label}` 兼容方言验证通过）
 
 ## 设计决策
 
@@ -38,7 +38,7 @@ wrench-i18n/
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 55 个：共享内核 25 + 领域 26 + 用例 2 + 基础设施 3）
+# 1) 编译并运行单测（当前 59 个：共享内核 25 + 领域 29 + 用例 2 + 基础设施 3）
 mvn test
 
 # 2) 打包两个启动壳
@@ -119,8 +119,25 @@ wrench:
 | `/inner/v1/status` | 版本、应急标志、缓存状态 |
 | `/api/**`（按 `proxy.routes` 配置） | 代理入口：转发上游 → 回程转换 → 返回 |
 
+## 旧数据迁移（M4）
+
+旧 `t_i18n_allocate` → 新 `i18n_key` / `i18n_translation` 的导入脚本见 [`docs/migration/import_legacy_i18n.sql`](docs/migration/import_legacy_i18n.sql)：
+
+- 语言码 `CN/US/GB` → `zh-CN/en-US/en-GB`；`to_web=1` → `web`，`module=exception` → `err`，其余 → `default`；
+- 旧 `${module.label}` 写入 `legacy_keys` 并随快照构建进 `legacyAliases` 索引；数据面 `LegacyMarkerDialectStrategy` 只替换索引中存在的旧标记，用户内容里的 `${快递柜}` 等原样保留；
+- 导入过程产生的问题（未知语言码、超长译文、规范化后 key 冲突）汇总在 `tmp_legacy_issues` 输出中；
+- 下线步骤、灰度顺序与回滚点见 [`docs/migration/decommission-checklist.md`](docs/migration/decommission-checklist.md)。
+
+## 交付与运维
+
+- 镜像：根目录 `Dockerfile`，`--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 复用；
+- 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)。
+
 ## 文档
 
 - [设计说明（B 方案 · DDD）](docs/design.md)
 - [数据库表结构](docs/sql/schema.sql)
 - [本地依赖 compose（MySQL + MinIO）](docs/dev-ops/docker-compose.yml)
+- [运维手册（Runbook）](docs/runbook.md)
+- [旧数据导入脚本](docs/migration/import_legacy_i18n.sql)
+- [旧服务下线清单](docs/migration/decommission-checklist.md)

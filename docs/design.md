@@ -2,7 +2,7 @@
 
 > 代码根：`D:\IdeaProjects\wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
 > 规范：`xfg-ddd-skills`（Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包）
-> 状态：**M0 骨架与契约、M1 控制面、M2 数据面、M3 代理壳已完成**（`mvn package` 通过，55 个单测；控制面完成 MySQL 与 local/S3(MinIO) 分发冒烟，数据面完成热更新/回滚/应急/降级/离线缓存冒烟，代理壳完成转发/回程翻译/透传/错误码冒烟）；M4 迁移收尾待做（见第 12 节）
+> 状态：**M0–M4 全部完成**（`mvn package` 通过，59 个单测；控制面/数据面/代理壳冒烟通过；旧数据导入脚本、`${module.label}` 兼容方言与导入后转换验证通过）
 
 ---
 
@@ -231,7 +231,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 | **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 7 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
 | **M2 数据面闭环** | ✅ 已完成 | runtime 模型与服务（语言协商/规则判定/标记方言/字段映射/格式/6 段过滤器）、快照同步与本地磁盘缓存、分片惰性加载与 LRU、`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、轮询任务。冒烟：en-US/zh-CN 复数渲染、枚举映射、日期格式化、无标记 miss、未命中/关闭/已翻/压缩 skip、在线发布新版本自动切、应急总闸、回滚旧版、离线缓存启动、无快照 degraded 透传 |
 | **M3 代理接入** | ✅ 已完成 | 代理路由配置与最长前缀匹配、`ProxyController` 转发 + 回程转换 + 流式/超限透传、错误码 404/413/502/504、控制面/数据面扫描隔离。冒烟：en-US/zh-CN 命中、POST 请求体与头过滤、超限/HTML/SSE/gzip/已翻/关闭透传、404/502/504、上游 500 透传 |
-| **M4 迁移与收尾** | 待做 | 旧表导入脚本、兼容方言、旧服务下线、监控告警、Dockerfile、runbook |
+| **M4 迁移与收尾** | ✅ 已完成 | `docs/migration/import_legacy_i18n.sql` 导入脚本、快照 `legacyAliases` 索引与 `LegacyMarkerDialectStrategy` 兼容方言、`docs/migration/decommission-checklist.md` 下线清单、`docs/runbook.md` 运维/监控手册、根目录 `Dockerfile`。冒烟：旧样例 16 行导入 16 key/32 译文/0 issue，发布后 en-US/zh-CN 旧标记转换正确，未知 `${快递柜}` 原样保留 |
 
 ---
 
@@ -334,3 +334,31 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - 超限（>1024B）、HTML、SSE、gzip、上游已带 `X-I18n-Applied`、客户端 `X-I18n: off` 均原样透传且不翻译；大响应 `Content-Length` 保持 4059。
 - 错误：无路由 404、请求体 >1MB 413、上游不可达 502、上游慢于 1s 返回 504、上游 500 透传；query `locale`、cookie `locale` 均按优先级生效；`/inner/v1/status`、`/inner/v1/locale/resolve` 在代理开启时仍可访问。
 - 控制面隔离：`/inner/v1/transform` 与 `/api/order/detail` 在 18081 返回 404；管理接口 `/api/v1/admin/pointer` 正常。
+
+---
+
+## 17. M4 迁移收尾实现说明
+
+**导入脚本（`docs/migration/import_legacy_i18n.sql`）**
+
+- 输入：同实例 `myi18n.t_i18n_allocate`（旧库名不同时按脚本文档调整来源前缀）；可重复执行（按 `full_key` 与 `(key_id, locale, channel, tenant)` upsert）。
+- 语言码映射：`CN→zh-CN`、`US→en-US`、`GB→en-GB`（同时 `INSERT IGNORE` 对应 `i18n_locale`）；其它旧语言码记 `UNKNOWN_LOCALE` issue 并跳过。
+- 命名空间：`to_web=1 → web`；`module=exception → err`；其余 `→ default`。
+- 命名规范化：module/label 转小写、非 `[a-z0-9_]` 折叠为 `_`、去首尾 `_`、首字符非字母加前缀（module `m_`，name `k_`）、截断 48 字符；规范化后 `full_key` 冲突的整组跳过并记 `DUPLICATE_FULL_KEY`。
+- 旧标记写入 `legacy_keys`：`module.label`；旧 module 为空时同时写入 `.label,label` 两种别名。
+- 译文：`PLAIN / IMPORT / REVIEWED`，旧值含 `{}` 由快照构建期转义，运行时统一按模板解析；超过 1000 字符记 `VALUE_TOO_LONG` 并跳过。
+- 输出统计与 issues 明细；旧文本键值对（如 `category.@9999`）统一映射到可读新 key（如 `default.category.k_9999`）。
+
+**旧标记兼容方言**
+
+- manifest 新增可选 `legacyAliases` blob（`{"aliases": {"module.label": "ns.module.name"}}`），仅当存在 `legacy_keys` 时生成；数据面同步时与规则/映射一样按 sha256 补拉、校验、加入 `CompiledSnapshotAggregate`。
+- `MarkerScanFilter` 在存在旧索引时把 `${` 也视作潜在标记前缀；`RenderFilter` 先按 `$i18n{}` 解析，未命中再走 `LegacyMarkerDialectStrategy`。
+- `LegacyMarkerDialectStrategy` 仅替换能在 `legacyAliases` 查到的 `${...}`（原样保留未知 `${快递柜}` 等用户内容）；替换后的 token 使用新 `fullKey`，复用同一套分片查找、回退、缺词策略与内嵌标记开关（整值旧标记始终允许，内嵌需命名空间 `embeddedMarkerEnabled=true`）。
+- 旧标记不写回新文案；新业务继续使用 `$i18n{namespace.module.name}`。
+
+**运维交付**
+
+- `Dockerfile`：单文件多阶段构建，`--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 选择产物；运行镜像 `eclipse-temurin:17-jre`；`.dockerignore` 排除构建产物、本地缓存与密钥无关文件。
+- `docs/runbook.md`：组件/端口、配置项、首次部署顺序、发布/回滚/应急总闸操作、`/inner/v1/status` 观测字段、监控告警阈值建议（状态轮询 + 日志关键字 + 代理错误率）、故障处理表、备份恢复、安全清单。
+- `docs/migration/decommission-checklist.md`：迁移前盘点、环境就绪、导入检查、灰度与并行验证、旧服务停写/切读/下线/安全收尾、各阶段回滚点、验收清单。
+- 已知边界：管理接口当前未强制鉴权（需内网/网关限制）；代理未做压缩；分发产物丢失时可重新发布重建。
