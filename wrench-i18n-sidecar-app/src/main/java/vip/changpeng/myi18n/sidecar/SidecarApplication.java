@@ -13,6 +13,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
                 "vip.changpeng.myi18n.sidecar",
                 "vip.changpeng.myi18n.trigger.http.inner",
                 "vip.changpeng.myi18n.trigger.http.proxy",
+                "vip.changpeng.myi18n.trigger.http.common",
                 "vip.changpeng.myi18n.trigger.job",
                 "vip.changpeng.myi18n.cases.runtime",
                 "vip.changpeng.myi18n.domain.runtime",
