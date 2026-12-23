@@ -59,4 +59,4 @@ MYSQL_PORT=3306 MYSQL_USER=root MYSQL_PASSWORD=root REDIS_PORT=6379 I18N_INTERNA
 
 数据面 `wrench-i18n-sidecar-app` 仍位于 `D:/IdeaProjects/wrench-i18n`，只需将其 `wrench.i18n.sidecar.distribution.base-url` 指向本服务（如 `http://127.0.0.1:8080`）并配置相同的 `internal-token`。
 
-前端控制台位于仓库根目录 `wrench-i18n-console-web`（Wrench i18n 控制台），开发代理默认指向 `http://localhost:8080`。
+前端控制台位于 `docs/wrench-i18n-console-web`（Wrench i18n 控制台），开发代理默认指向 `http://localhost:8080`。

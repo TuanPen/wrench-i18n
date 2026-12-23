@@ -7,5 +7,5 @@ data/
 logs/
 *.log
 .tmp-*
-wrench-i18n-console-web/node_modules
-wrench-i18n-console-web/dist
+docs/wrench-i18n-console-web/node_modules
+docs/wrench-i18n-console-web/dist

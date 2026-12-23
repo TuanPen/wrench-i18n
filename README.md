@@ -20,7 +20,7 @@
 
 ## 控制台（Wrench i18n Console）
 
-- 前端：`wrench-i18n-console-web`（基于若依 Vue3 改造，已清理为最小壳并新增国际化页面：词条译文、命名空间、语言、映射、规则、发布回滚、审计），页面标题与包名统一为 `Wrench i18n` / `wrench-i18n-console`。
+- 前端：`docs/wrench-i18n-console-web`（基于若依 Vue3 改造，已清理为最小壳并新增国际化页面：词条译文、命名空间、语言、映射、规则、发布回滚、审计），页面标题与包名统一为 `Wrench i18n` / `wrench-i18n-console`。
 - 后端：`wrench-i18n-console-{common,system,framework,admin}` 四个模块（若依 Spring Boot 3.5.16 底座，端口 8080），复用本工程核心库（types/domain/api/case/infrastructure/trigger），同时托管若依管理接口与国际化控制面 `/api/v1/admin/**`、分发接口 `/inner/v1/distribution/**`；数据面 `wrench-i18n-sidecar-app` 只依赖核心库，不依赖控制台模块。
 
 ## 模块
@@ -39,8 +39,7 @@ wrench-i18n/
 ├── wrench-i18n-console-admin    # 启动壳 1：控制台 + 控制面 :8080
 ├── wrench-i18n-sidecar-app      # 启动壳 2：数据面 + 代理壳 :18080
 ├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（hook-core + 过滤器 + 自动装配）
-├── wrench-i18n-console-web      # 控制台前端（Vue3 + Vite + Element Plus）
-└── docs/                        # design.md · sql/ · console/ · runbook.md · dev-ops/
+└── docs/                        # design.md · runbook.md · dev-ops/ · console/ · sql/ · wrench-i18n-console-web/
 ```
 
 依赖方向：`app → trigger → api → case → domain → types`，`infrastructure → domain`；`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `api`（协议常量/DTO）+ JDK `HttpClient`，不依赖 `domain`/`case`/`sidecar`。
