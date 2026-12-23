@@ -4,9 +4,9 @@
 
 | 组件 | 默认端口 | 依赖 | 说明 |
 |---|---|---|---|
-| `wrench-i18n-console-admin` | 8080 | MySQL 8 + Redis（若依底座）；本地目录或 S3 兼容存储（可选） | 控制台 + 在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
+| `wrench-i18n-console-admin` | 8080 | MySQL 8 + Redis（控制台底座）；本地目录或 S3 兼容存储（可选） | 控制台 + 在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
 | `wrench-i18n-sidecar-app` | 18080（默认仅 `127.0.0.1`） | 控制面分发接口（仅同步快照时访问） | 数据面：`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、代理入口 `/**` |
-| MySQL（库名 `wrench_i18n_console`，含若依表与国际化表） | 3306 | — | 只被控制台访问；初始化脚本见 `docs/sql/console/` |
+| MySQL（库名 `wrench_i18n_console`，含控制台表与国际化表） | 3306 | — | 只被控制台访问；初始化脚本见 `docs/sql/console/` |
 | Redis | 6379 | — | 只被控制台用于登录令牌与缓存 |
 | 分发存储 | — | 本地磁盘 `distribution.local-dir` 或 MinIO/S3 | 只被控制面写入与读取；数据面不直接访问 |
 

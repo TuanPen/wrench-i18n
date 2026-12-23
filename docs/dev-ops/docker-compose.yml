@@ -18,7 +18,7 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
     volumes:
       - ./mysql-data:/var/lib/mysql
-      - ../sql/console/ry_20261117.sql:/docker-entrypoint-initdb.d/01-ry.sql:ro
+      - ../sql/console/console_base.sql:/docker-entrypoint-initdb.d/01-console-base.sql:ro
       - ../sql/console/wrench_i18n_tables.sql:/docker-entrypoint-initdb.d/02-i18n-tables.sql:ro
       - ../sql/console/wrench_i18n_console_menu.sql:/docker-entrypoint-initdb.d/03-i18n-menu.sql:ro
 

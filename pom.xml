@@ -86,7 +86,7 @@
                 <artifactId>wrench-i18n-gateway-hook</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- 控制台（若依底座）模块 -->
+            <!-- 控制台（控制台底座）模块 -->
             <dependency>
                 <groupId>vip.changpeng</groupId>
                 <artifactId>wrench-i18n-console-common</artifactId>
@@ -102,7 +102,7 @@
                 <artifactId>wrench-i18n-console-framework</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- 控制台依赖（若依沿用版本） -->
+            <!-- 控制台依赖（控制台沿用版本） -->
             <dependency>
                 <groupId>com.alibaba</groupId>
                 <artifactId>druid-spring-boot-3-starter</artifactId>
