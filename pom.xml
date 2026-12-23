@@ -27,6 +27,7 @@
         <module>wrench-i18n-trigger</module>
         <module>wrench-i18n-control-app</module>
         <module>wrench-i18n-sidecar-app</module>
+        <module>wrench-i18n-gateway-hook</module>
     </modules>
 
     <properties>
@@ -65,6 +66,11 @@
             <dependency>
                 <groupId>vip.changpeng</groupId>
                 <artifactId>wrench-i18n-trigger</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>vip.changpeng</groupId>
+                <artifactId>wrench-i18n-gateway-hook</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>
