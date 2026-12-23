@@ -1,4 +1,4 @@
-package vip.changpeng.myi18n.infrastructure.gateway;
+package vip.changpeng.myi18n.infrastructure.gateway.control;
 
 import io.minio.BucketExistsArgs;
 import io.minio.GetObjectArgs;

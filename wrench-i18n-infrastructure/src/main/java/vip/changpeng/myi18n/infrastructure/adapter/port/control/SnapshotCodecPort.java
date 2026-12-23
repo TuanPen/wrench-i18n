@@ -1,4 +1,4 @@
-package vip.changpeng.myi18n.infrastructure.adapter.port;
+package vip.changpeng.myi18n.infrastructure.adapter.port.control;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;

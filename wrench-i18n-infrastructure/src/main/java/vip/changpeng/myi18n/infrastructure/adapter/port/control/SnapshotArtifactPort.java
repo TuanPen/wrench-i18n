@@ -1,9 +1,9 @@
-package vip.changpeng.myi18n.infrastructure.adapter.port;
+package vip.changpeng.myi18n.infrastructure.adapter.port.control;
 
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 import vip.changpeng.myi18n.domain.release.adapter.port.ISnapshotArtifactPort;
-import vip.changpeng.myi18n.infrastructure.gateway.SnapshotArtifactGatewayService;
+import vip.changpeng.myi18n.infrastructure.gateway.control.SnapshotArtifactGatewayService;
 
 @Component
 public class SnapshotArtifactPort implements ISnapshotArtifactPort {

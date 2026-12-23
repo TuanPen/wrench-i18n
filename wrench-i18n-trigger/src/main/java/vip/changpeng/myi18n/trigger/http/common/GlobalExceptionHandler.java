@@ -1,10 +1,13 @@
-package vip.changpeng.myi18n.trigger.http;
+package vip.changpeng.myi18n.trigger.http.common;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import vip.changpeng.myi18n.types.common.Response;
 import vip.changpeng.myi18n.types.enums.ResponseCode;
 import vip.changpeng.myi18n.types.exception.AppException;
@@ -24,6 +27,11 @@ public class GlobalExceptionHandler {
         String detail = fieldError == null ? "invalid parameter"
                 : fieldError.getField() + " " + fieldError.getDefaultMessage();
         return Response.fail(ResponseCode.ILLEGAL_PARAMETER.getCode(), detail);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Response<Void>> handleNoResource(NoResourceFoundException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Response.fail(ResponseCode.NOT_FOUND));
     }
 
     @ExceptionHandler(Exception.class)
