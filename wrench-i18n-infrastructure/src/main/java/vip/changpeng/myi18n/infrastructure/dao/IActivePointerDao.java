@@ -1,0 +1,20 @@
+package vip.changpeng.myi18n.infrastructure.dao;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import vip.changpeng.myi18n.infrastructure.dao.po.ActivePointerPO;
+
+@Mapper
+public interface IActivePointerDao {
+
+    ActivePointerPO selectByScope(@Param("scope") String scope);
+
+    int casActive(@Param("scope") String scope,
+                  @Param("expectVersion") long expectVersion,
+                  @Param("newVersion") long newVersion,
+                  @Param("operator") String operator);
+
+    int updateEmergency(@Param("scope") String scope,
+                        @Param("disabled") int disabled,
+                        @Param("operator") String operator);
+}
