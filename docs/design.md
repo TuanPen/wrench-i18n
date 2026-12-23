@@ -377,11 +377,9 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ---
 
-## 19. 控制台整合（2026-12-23）
+## 19. 控制台拆分（2026-12-23）
 
-- 工程合并：原独立控制台后端工程的 common/framework/system/admin 四个模块迁入本仓库并改名为 `wrench-i18n-console-common/system/framework/admin`，统一继承本仓库父 POM（Spring Boot 3.5.16）；原复制的控制面模块删除，控制面代码只保留 `wrench-i18n-{types,domain,api,case,infrastructure,trigger}` 一份；原独立启动壳 `wrench-i18n-control-app` 下线。
-- 前端迁移：原 `docs/web` 下的前端目录迁到 `docs/wrench-i18n-console-web`（清理为最小壳 + 新增国际化页面）。
-- 扫描隔离：`wrench-i18n-console-admin` 的启动类精确扫描 `vip.changpeng.myi18n.console` 与 `vip.changpeng.myi18n` 的控制面包（admin/distribution/exception/catalog/policy/release/infrastructure control/config），不加载 runtime/proxy；`wrench-i18n-sidecar-app` 仍只扫描 runtime 相关包且不依赖 console 模块。
-- 异常与操作人：核心 `trigger.http.common.I18nExceptionHandler`（原 GlobalExceptionHandler 更名，`@Order(HIGHEST_PRECEDENCE)` + basePackages 限本组件控制器）避免与控制台同名 Bean 冲突；控制台通过 `ConsoleOperatorFilter` 在缺少 `X-Operator` 时用当前登录用户名补齐。
-- 数据库脚本：`docs/sql/console/{console_base.sql, wrench_i18n_tables.sql, wrench_i18n_console_menu.sql}`；MySQL 默认库 `wrench_i18n_console`，Redis 供登录令牌使用。
-- 包名统一：控制台 Java 包为 `vip.changpeng.myi18n.console.*`（启动类 `WrenchI18nConsoleApplication`），配置前缀 `console.*`；前端工具与样式改名为 `utils/console.js`、`styles/console.scss`。第三方 MIT 许可说明保留在 `docs/console/THIRD-PARTY-LICENSE.txt` 与 `docs/wrench-i18n-console-web/LICENSE`。
+- 管理控制台（登录/用户/角色/菜单 + 国际化配置页面 + 发布回滚界面）独立为 `D:////IdeaProjects////wrench-i18n-console` 项目：4 个控制台后端模块 + 前端 `wrench-i18n-console-web` + 控制台 SQL 都在该项目内，依赖已发布到私服/本地仓库的 `wrench-i18n` 组件核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。
+- 本仓库回归纯组件：核心库 + 无界面控制面启动壳 `wrench-i18n-control-app`（:18081，仅 MySQL，提供管理 API / 发布 / 分发）+ 数据面 `wrench-i18n-sidecar-app`（:18080）+ 薄钩子 `wrench-i18n-gateway-hook`。
+- 依赖规则：核心库、控制面、数据面、钩子均不依赖控制台；控制台单向依赖核心库；控制面与数据面各自可独立部署，不强制引入 Redis 或前端。
+- 包名统一：控制台使用 `vip.changpeng.myi18n.console.*`，配置前缀 `console.*`，不再出现原管理后台品牌字样；第三方许可声明随控制台项目保留。

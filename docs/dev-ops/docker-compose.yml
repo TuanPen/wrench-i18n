@@ -1,6 +1,6 @@
-# 本地依赖环境（MySQL 8 + Redis 7 + MinIO）。
-# 控制台（wrench-i18n-console-admin）需要 MySQL 与 Redis；MinIO 仅在 distribution.type=s3 时需要。
-#   docker compose up -d mysql redis
+# 本地依赖环境（MySQL 8 + MinIO）。
+# MinIO 仅在控制面 distribution.type=s3 时需要；起步用 local 目录可以只起 mysql：
+#   docker compose up -d mysql
 version: "3.8"
 
 services:
@@ -9,7 +9,7 @@ services:
     container_name: wrench-i18n-mysql
     environment:
       MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: wrench_i18n_console
+      MYSQL_DATABASE: wrench_i18n
       TZ: Asia/Shanghai
     ports:
       - "3306:3306"
@@ -18,17 +18,9 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
     volumes:
       - ./mysql-data:/var/lib/mysql
-      - ../sql/console/console_base.sql:/docker-entrypoint-initdb.d/01-console-base.sql:ro
-      - ../sql/console/wrench_i18n_tables.sql:/docker-entrypoint-initdb.d/02-i18n-tables.sql:ro
-      - ../sql/console/wrench_i18n_console_menu.sql:/docker-entrypoint-initdb.d/03-i18n-menu.sql:ro
+      - ../sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
 
-  redis:
-    image: redis:7-alpine
-    container_name: wrench-i18n-redis
-    ports:
-      - "6379:6379"
-
-  # 开源对象存储（S3 兼容），用于快照产物存储；控制台通过 distribution.type=s3 接入
+  # 开源对象存储（S3 兼容），用于快照产物存储；控制面通过 distribution.type=s3 接入
   minio:
     image: minio/minio:latest
     container_name: wrench-i18n-minio

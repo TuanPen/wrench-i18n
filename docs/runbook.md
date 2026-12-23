@@ -4,10 +4,9 @@
 
 | 组件 | 默认端口 | 依赖 | 说明 |
 |---|---|---|---|
-| `wrench-i18n-console-admin` | 8080 | MySQL 8 + Redis（控制台底座）；本地目录或 S3 兼容存储（可选） | 控制台 + 在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
-| `wrench-i18n-sidecar-app` | 18080（默认仅 `127.0.0.1`） | 控制面分发接口（仅同步快照时访问） | 数据面：`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、代理入口 `/**` |
-| MySQL（库名 `wrench_i18n_console`，含控制台表与国际化表） | 3306 | — | 只被控制台访问；初始化脚本见 `docs/sql/console/` |
-| Redis | 6379 | — | 只被控制台用于登录令牌与缓存 |
+| `wrench-i18n-control-app` | 18081 | MySQL 8；本地目录或 S3 兼容存储（可选） | 无界面控制面：管理 API、在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
+| `wrench-i18n-sidecar-app` | 118081（默认仅 `127.0.0.1`） | 控制面分发接口（仅同步快照时访问） | 数据面：`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、代理入口 `/**` |
+| MySQL（库名 `wrench_i18n`） | 3306 | — | 只被控制面访问；初始化脚本见 `docs/sql/schema.sql` |
 | 分发存储 | — | 本地磁盘 `distribution.local-dir` 或 MinIO/S3 | 只被控制面写入与读取；数据面不直接访问 |
 
 数据面按网关路由接入，至少部署 2 个实例（或进程守护）：数据面挂了会让指向它的路由不可用；控制面挂了只影响改配置。
@@ -19,7 +18,7 @@
 mvn -B package
 
 # 镜像（根目录执行）
-docker build --build-arg APP_MODULE=wrench-i18n-console-admin -t wrench-i18n-control:1.0.0 .
+docker build --build-arg APP_MODULE=wrench-i18n-control-app -t wrench-i18n-control:1.0.0 .
 docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidecar:1.0.0 .
 ```
 
@@ -48,11 +47,11 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | 配置 | 默认 | 说明 |
 |---|---|---|
 | `server.address` | `127.0.0.1` | 同机部署保持回环；远程多实例改 `0.0.0.0` |
-| `server.port` | `18080` | 数据面端口（同机需与网关不同端口） |
+| `server.port` | `118081` | 数据面端口（同机需与网关不同端口） |
 | `instance-id` | `local` | 实例标识，用于状态观测与版本收敛 |
 | `data-dir` | `./data/i18n` | 本地缓存目录（`pointer.json`、`manifests/`、`blobs/`） |
 | `internal-token` | 空 | 与控制面 `I18N_INTERNAL_TOKEN` 一致 |
-| `distribution.base-url` | `http://127.0.0.1:8080` | 控制面地址；远程模式指向控制面内网地址/Service |
+| `distribution.base-url` | `http://127.0.0.1:18081` | 控制面地址；远程模式指向控制面内网地址/Service |
 | `distribution.connect-timeout-ms` / `read-timeout-ms` | `200` / `3000` | 分发调用超时 |
 | `poll.enabled` / `poll.interval-ms` / `poll.jitter-ms` | `true` / `10000` / `3000` | 版本轮询 |
 | `body.max-bytes` | `262144` | 转换响应体上限，超过直接透传 |
@@ -83,7 +82,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | 配置 | 默认 | 说明 |
 |---|---|---|
 | `enabled` | `true` | 是否启用钩子自动装配 |
-| `sidecar-url` | `http://127.0.0.1:18080` | 数据面地址；同机走回环 |
+| `sidecar-url` | `http://127.0.0.1:118081` | 数据面地址；同机走回环 |
 | `connect-timeout-ms` | `50` | 连接超时 |
 | `read-timeout-ms` | `30` | 单次调用总超时上限（生产建议 30–50ms） |
 | `max-body-bytes` | `262144` | 有界缓冲上限；超限自动切流式透传 |
@@ -103,7 +102,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 4. `POST /api/v1/admin/releases/validate` 通过后 `POST /api/v1/admin/releases/publish`。
 5. 启动数据面，检查 `GET /inner/v1/status`：`ready=true` 且 `version` 为刚发布的版本。
 6. 按接入形态二选一：
-   - 代理接入：网关把目标路由指向数据面（同机 `127.0.0.1:18080`，远程多实例用内网 Service/地址列表），数据面 `proxy.routes` 配好路径前缀到原上游；
+   - 代理接入：网关把目标路由指向数据面（同机 `127.0.0.1:118081`，远程多实例用内网 Service/地址列表），数据面 `proxy.routes` 配好路径前缀到原上游；
    - 薄钩子接入：网关路由直接指向原上游，网关工程引入 `wrench-i18n-gateway-hook` 并配置 `wrench.i18n.hook.*`，数据面 `proxy.enabled=false`。
 7. 先接一条低风险路由验证：命中翻译、未命中透传、404/502/504、`X-I18n-Applied` 防二次翻译。
 
@@ -112,7 +111,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 ### 5.1 发布 / 回滚 / 应急
 
 ```bash
-B=http://127.0.0.1:8080
+B=http://127.0.0.1:18081
 # 校验与发布
 curl -s -X POST "$B/api/v1/admin/releases/validate"
 curl -s -X POST "$B/api/v1/admin/releases/publish?note=release%20v2" -H "X-Operator: alice"
@@ -131,10 +130,10 @@ curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "X-Operator: ops"
 
 ```bash
 # 数据面状态（每个实例都看，确认版本收敛）
-curl -s http://127.0.0.1:18080/inner/v1/status
+curl -s http://127.0.0.1:118081/inner/v1/status
 # 控制面当前指针与发布列表
-curl -s http://127.0.0.1:8080/api/v1/admin/pointer
-curl -s http://127.0.0.1:8080/api/v1/admin/releases
+curl -s http://127.0.0.1:18081/api/v1/admin/pointer
+curl -s http://127.0.0.1:18081/api/v1/admin/releases
 ```
 
 `/inner/v1/status` 字段：`ready`、`version`、`emergencyDisabled`、`defaultLocale`、`manifestChecksum`、`shardCount`、`keyCount`、`ruleCount`、`mappingSetCount`、`loadedShardCount`、`lastRefreshAt`、`lastError`。

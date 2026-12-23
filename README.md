@@ -18,10 +18,9 @@
 
 完整设计见 [`docs/design.md`](docs/design.md)，表结构见 [`docs/sql/schema.sql`](docs/sql/schema.sql)。
 
-## 控制台（Wrench i18n Console）
+## 与管理控制台的关系
 
-- 前端：`docs/wrench-i18n-console-web`（基于 Vue3 + Vite + Element Plus 改造，已清理为最小壳并新增国际化页面：词条译文、命名空间、语言、映射、规则、发布回滚、审计），页面标题与包名统一为 `Wrench i18n` / `wrench-i18n-console`。
-- 后端：`wrench-i18n-console-{common,system,framework,admin}` 四个模块（控制台 Spring Boot 3.5.16 底座，端口 8080），复用本工程核心库（types/domain/api/case/infrastructure/trigger），同时托管控制台系统管理接口与国际化控制面 `/api/v1/admin/**`、分发接口 `/inner/v1/distribution/**`；数据面 `wrench-i18n-sidecar-app` 只依赖核心库，不依赖控制台模块。
+管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于 `D://IdeaProjects//wrench-i18n-console`，前端和后台都在那个工程里，通过 Maven 依赖引入本组件的核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。本仓库不包含任何控制台模块，保持纯组件定位：**核心库与控制面、数据面、网关薄钩子都不依赖控制台**。
 
 ## 模块
 
@@ -33,13 +32,10 @@ wrench-i18n/
 ├── wrench-i18n-case             # 用例编排
 ├── wrench-i18n-infrastructure   # adapter/{port,repository} · dao(+po) · gateway(+dto) · config
 ├── wrench-i18n-trigger          # http/{admin,inner,distribution,proxy} · job
-├── wrench-i18n-console-common   # 控制台通用工具（控制台底座）
-├── wrench-i18n-console-system   # 控制台系统管理（用户/角色/菜单/日志）
-├── wrench-i18n-console-framework# 控制台安全/数据源/缓存配置
-├── wrench-i18n-console-admin    # 启动壳 1：控制台 + 控制面 :8080
+├── wrench-i18n-control-app      # 启动壳 1：无界面控制面（管理 API / 发布 / 分发）:18081
 ├── wrench-i18n-sidecar-app      # 启动壳 2：数据面 + 代理壳 :18080
 ├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（hook-core + 过滤器 + 自动装配）
-└── docs/                        # design.md · runbook.md · dev-ops/ · console/ · sql/ · wrench-i18n-console-web/
+└── docs/                        # design.md · runbook.md · sql/ · dev-ops/
 ```
 
 依赖方向：`app → trigger → api → case → domain → types`，`infrastructure → domain`；`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `api`（协议常量/DTO）+ JDK `HttpClient`，不依赖 `domain`/`case`/`sidecar`。
@@ -56,17 +52,14 @@ mvn -DskipTests package
 # 3) 本地依赖（MySQL 8；MinIO 仅 distribution.type=s3 时需要）
 cd docs/dev-ops && docker compose up -d mysql
 
-# 4) 准备控制台数据库（MySQL + Redis）：控制台底座表 + 国际化表 + 菜单
-#    mysql -uroot -p <docs/sql/console/console_base.sql 所在库>
-#    按 docs/sql/console/README 说明依次导入 console_base.sql、wrench_i18n_tables.sql、wrench_i18n_console_menu.sql
-MYSQL_PORT=3306 MYSQL_USER=root MYSQL_PASSWORD=root REDIS_PORT=6379 \
-I18N_INTERNAL_TOKEN=smoke-token \
-  java -jar wrench-i18n-console-admin/target/wrench-i18n-console-admin.jar
+# 4) 初始化数据库（compose 已自动挂载；手工执行：docker exec -i <mysql容器> mysql -uroot -proot < docs/sql/schema.sql）
+MYSQL_PORT=3306 MYSQL_USER=root MYSQL_PASSWORD=root \
+  java -jar wrench-i18n-control-app/target/wrench-i18n-control-app-1.0.0-SNAPSHOT.jar
 
-# 5) 启动数据面（默认 127.0.0.1:18080，首次启动即从控制台分发接口拉取快照；远程多实例改 server.address=0.0.0.0）
+# 5) 启动数据面（默认 127.0.0.1:18080，首次启动即从控制面拉取快照；远程多实例改 server.address=0.0.0.0）
 java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar \
   --wrench.i18n.sidecar.internal-token=smoke-token \
-  --wrench.i18n.sidecar.distribution.base-url=http://127.0.0.1:8080
+  --wrench.i18n.sidecar.distribution.base-url=http://127.0.0.1:18081
 
 # 6) 查看数据面状态（ready/version/应急总闸/已加载分片）
 curl -s http://127.0.0.1:18080/inner/v1/status
@@ -168,7 +161,7 @@ wrench:
 
 ## 交付与运维
 
-- 镜像：根目录 `Dockerfile`，`--build-arg APP_MODULE=wrench-i18n-console-admin|wrench-i18n-sidecar-app` 复用；
+- 镜像：根目录 `Dockerfile`，`--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 复用；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
 - Spring Cloud Gateway 薄钩子演示项目：`D://IdeaProjects//wrench-i18n-scg-demo`。
 
@@ -179,10 +172,7 @@ wrench:
 - [本地依赖 compose（MySQL + MinIO）](docs/dev-ops/docker-compose.yml)
 - [运维手册（Runbook）](docs/runbook.md)
 
-## 控制台后端（整合控制台）
+## 相关项目
 
-- 模块：`wrench-i18n-console-common / system / framework / admin`，统一继承本仓库父 POM（Spring Boot 3.5.16），artifactId 改为 `wrench-i18n-console-*`，Java 包名保留 `vip.changpeng.myi18n.console.*`。
-- 启动类 `vip.changpeng.myi18n.console.WrenchI18nConsoleApplication` 精确扫描 `vip.changpeng.myi18n.console` 与国际化控制面包（admin/distribution/exception/catalog/policy/release/infrastructure control），不加载 runtime/proxy。
-- 控制面分发与国际化管理接口解释：管理接口 `/api/v1/admin/**` 走控制台登录鉴权，操作人缺省取当前登录用户名；分发接口 `/inner/v1/distribution/**` 匿名可达但校验 `X-Internal-Token`。
-- 初始化脚本：`docs/sql/console/console_base.sql` → `wrench_i18n_tables.sql` → `wrench_i18n_console_menu.sql`；说明见 `docs/console/README.md`。
-- 运行依赖：MySQL（默认库 `wrench_i18n_console`）与 Redis（登录令牌）；环境变量见 `docs/console/README.md`。
+- 管理控制台（前后端/初始化脚本）：`D://IdeaProjects//wrench-i18n-console`
+- Spring Cloud Gateway 薄钩子演示：`D://IdeaProjects//wrench-i18n-scg-demo`
