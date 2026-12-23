@@ -15,7 +15,6 @@ import vip.changpeng.myi18n.domain.runtime.model.valobj.ValueSegmentVO;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.VerdictVO;
 import vip.changpeng.myi18n.domain.runtime.service.marker.I18nMarkerDialectStrategy;
 import vip.changpeng.myi18n.domain.runtime.service.marker.IMarkerDialectStrategy;
-import vip.changpeng.myi18n.domain.runtime.service.marker.LegacyMarkerDialectStrategy;
 import vip.changpeng.myi18n.domain.shared.model.valobj.LocaleTagVO;
 
 import java.util.List;
@@ -30,7 +29,6 @@ public class RenderFilter {
 
     private final IBodyCodecPort bodyCodecPort;
     private final IMarkerDialectStrategy markerDialectStrategy;
-    private final LegacyMarkerDialectStrategy legacyMarkerDialectStrategy;
     private final MappingFilter mappingFilter;
     private final FormatFilter formatFilter;
 
@@ -65,31 +63,15 @@ public class RenderFilter {
     }
 
     private RewriteValueVO renderValue(TransformSessionEntity session, String value) {
-        if (value == null) {
-            return RewriteValueVO.unchanged(null);
+        if (value == null || value.indexOf(I18nMarkerDialectStrategy.PREFIX) < 0) {
+            return RewriteValueVO.unchanged(value);
         }
-        if (value.indexOf(I18nMarkerDialectStrategy.PREFIX) >= 0) {
-            ParsedValueVO parsed = markerDialectStrategy.parse(value, true);
-            if (parsed.isHasMarker()) {
-                return renderParsed(session, parsed, value);
-            }
+        ParsedValueVO parsed = markerDialectStrategy.parse(value, true);
+        if (!parsed.isHasMarker()) {
             String unescaped = textOf(parsed);
-            if (!unescaped.equals(value)) {
-                return RewriteValueVO.changed(unescaped);
-            }
+            return unescaped.equals(value) ? RewriteValueVO.unchanged(value) : RewriteValueVO.changed(unescaped);
         }
-        if (value.indexOf("${") >= 0) {
-            ParsedValueVO legacy = legacyMarkerDialectStrategy.parse(value,
-                    session.getSnapshot().getLegacyAliases());
-            if (legacy.isHasMarker()) {
-                return renderParsed(session, legacy, value);
-            }
-        }
-        return RewriteValueVO.unchanged(value);
-    }
-
-    private RewriteValueVO renderParsed(TransformSessionEntity session, ParsedValueVO parsed, String original) {
-        StringBuilder out = new StringBuilder(original.length() + 16);
+        StringBuilder out = new StringBuilder(value.length() + 16);
         for (ValueSegmentVO segment : parsed.getSegments()) {
             if (!segment.isMarker()) {
                 out.append(segment.getText());
@@ -106,7 +88,7 @@ public class RenderFilter {
             out.append(renderToken(session, token));
         }
         String result = out.toString();
-        return result.equals(original) ? RewriteValueVO.unchanged(original) : RewriteValueVO.changed(result);
+        return result.equals(value) ? RewriteValueVO.unchanged(value) : RewriteValueVO.changed(result);
     }
 
     private String renderToken(TransformSessionEntity session, MarkerTokenVO token) {

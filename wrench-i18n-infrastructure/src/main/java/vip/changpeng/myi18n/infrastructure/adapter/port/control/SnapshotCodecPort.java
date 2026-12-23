@@ -81,13 +81,6 @@ public class SnapshotCodecPort implements ISnapshotCodecPort {
         return write(node);
     }
 
-    @Override
-    public byte[] serializeLegacyAliases(Map<String, String> aliases) {
-        Map<String, Object> node = new LinkedHashMap<>();
-        node.put("aliases", new TreeMap<>(aliases));
-        return write(node);
-    }
-
     private byte[] write(Object value) {
         try {
             return objectMapper.writeValueAsBytes(value);

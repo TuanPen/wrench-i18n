@@ -118,17 +118,6 @@ public class SnapshotDecodePort implements ISnapshotDecodePort {
         return result;
     }
 
-    @Override
-    public Map<String, String> decodeLegacyAliases(byte[] gzBlob) {
-        JsonNode root = readGzTree(gzBlob);
-        Map<String, String> result = new LinkedHashMap<>();
-        JsonNode aliases = root.path("aliases");
-        if (aliases.isObject()) {
-            aliases.fields().forEachRemaining(e -> result.put(e.getKey(), e.getValue().asText()));
-        }
-        return result;
-    }
-
     private JsonNode readGzTree(byte[] gzBlob) {
         if (gzBlob == null || gzBlob.length == 0) {
             throw new AppException(ResponseCode.SNAPSHOT_LOAD_FAILED, "empty blob");

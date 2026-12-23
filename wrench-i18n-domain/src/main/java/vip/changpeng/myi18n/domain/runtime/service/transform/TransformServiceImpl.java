@@ -46,7 +46,7 @@ public class TransformServiceImpl implements ITransformService {
                     .elapsedMs((System.nanoTime() - startNanos) / 1_000_000L)
                     .build();
         }
-        boolean markerHint = MarkerScanFilter.containsMarker(command.getBody(), snapshot);
+        boolean markerHint = MarkerScanFilter.containsPrefix(command.getBody());
         LocaleContextVO localeContext = localeResolveService.resolve(command, snapshot);
         RuleDecisionVO decision = ruleDecisionService.decide(snapshot, command, markerHint);
         TransformSessionEntity session = TransformSessionEntity.builder()

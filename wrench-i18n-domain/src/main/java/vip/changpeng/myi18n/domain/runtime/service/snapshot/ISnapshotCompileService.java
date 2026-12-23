@@ -11,6 +11,6 @@ import java.util.List;
 public interface ISnapshotCompileService {
 
     CompiledSnapshotAggregate compile(long version, SnapshotManifestVO manifest, RuleSetAggregate ruleSet,
-                                      List<MappingSetAggregate> mappingSets, java.util.Map<String, String> legacyAliases,
-                                      IShardLoaderPort shardLoader, long memoryBudgetBytes);
+                                      List<MappingSetAggregate> mappingSets, IShardLoaderPort shardLoader,
+                                      long memoryBudgetBytes);
 }
