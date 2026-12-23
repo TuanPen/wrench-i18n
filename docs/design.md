@@ -54,7 +54,7 @@ wrench-i18n/
 ├── wrench-i18n-domain           # shared + catalog + policy + release + runtime
 ├── wrench-i18n-api              # 协议常量（I18nProtocolConstants）、管理端/内部 DTO
 ├── wrench-i18n-case             # 用例编排 cases.{catalog,policy,release,runtime}
-├── wrench-i18n-infrastructure   # adapter/{port,repository} · dao(+po) · gateway(+dto) · redis(预留) · config
+├── wrench-i18n-infrastructure   # adapter/{port,repository} · dao(+po) · gateway(+dto) · config
 ├── wrench-i18n-trigger          # http/{admin,inner,distribution,proxy} · job
 ├── wrench-i18n-sidecar-app      # 启动壳：数据面 + 代理壳（exclude DataSourceAutoConfiguration）
 └── docs/                        # design.md · sql/schema.sql · dev-ops/docker-compose.yml
@@ -70,7 +70,7 @@ wrench-i18n/
 | domain | `domain.shared.model.valobj`（`LocaleTagVO`、`MessageTemplateVO`、`PlaceholderSignatureVO`、`PlaceholderKindEnumVO`、`PluralRules`）；`domain.{catalog,policy,release,runtime}.{adapter.repository,adapter.port,model.aggregate,model.entity,model.valobj,service}` |
 | api | `api.constant.I18nProtocolConstants`；`api.dto.admin` / `api.dto.inner`（DTO 全以 `DTO` 结尾） |
 | case | `cases.{catalog,policy,release,runtime}` + `impl.{Xxx}CaseImpl` |
-| infrastructure | `infrastructure.adapter.{port,repository}` / `dao` / `dao.po` / `gateway` / `gateway.dto` / `redis` / `config` |
+| infrastructure | `infrastructure.adapter.{port,repository}` / `dao` / `dao.po` / `gateway` / `gateway.dto` / `config` |
 | trigger | `trigger.http.{admin,inner,distribution,proxy}` / `trigger.job` |
 
 **命名**：领域服务 `I{Xxx}Service`/`{Xxx}ServiceImpl`；仓储 `I{Xxx}Repository`/`{Xxx}Repository`（无 Impl）；端口 `I{Xxx}Port`/`{Xxx}Port`；用例 `I{Xxx}Case`/`{Xxx}CaseImpl`；DAO/PO `I{Xxx}Dao`/`{Xxx}PO`。
@@ -196,7 +196,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 | 语言优先级 | query `locale`/`lang` > `X-Locale` > 用户偏好 > cookie `locale` > `Accept-Language` > 路由默认 > 全局默认（均为 BCP 47 标签） |
 | 回退链 | 精确 → 去地区 → 去文字 → 语言（注册表变体映射：`zh-TW→zh-Hant`、`zh-CN→zh-Hans` 等） |
 | 响应头 | `Content-Language`、`Vary`、`X-I18n-Applied: {version}`、`X-I18n-Status`（可选） |
-| 管理 API | `/api/v1/admin/{namespaces,locales,keys,rules,mapping-sets,releases,pointer,audits,simulate}`（统一 `Response<T>`） |
+| 管理 API | `/api/v1/admin/{namespaces,locales,keys,rules,mapping-sets,releases,pointer,audits}`（统一 `Response<T>`） |
 
 ---
 
