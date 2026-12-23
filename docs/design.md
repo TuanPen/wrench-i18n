@@ -2,7 +2,7 @@
 
 > 代码根：`D:\IdeaProjects\wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
 > 规范：`xfg-ddd-skills`（Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包）
-> 状态：**M0–M3 已完成**（`mvn package` 通过，54 个单测；控制面/数据面/代理壳冒烟通过）；另交付 `Dockerfile`、`docs/runbook.md` 运维手册；不包含旧项目兼容/迁移
+> 状态：**M0–M3 已完成，可选 Spring Cloud Gateway 薄钩子已交付**（`mvn package` 通过，61 个单测；控制面/数据面/代理壳冒烟通过；SCG 钩子演示项目端到端通过）；另交付 `Dockerfile`、`docs/runbook.md` 运维手册；不包含旧项目兼容/迁移
 
 ---
 
@@ -61,7 +61,7 @@ wrench-i18n/
 └── docs/                        # design.md · sql/schema.sql · dev-ops/docker-compose.yml
 ```
 
-依赖规则：`app → trigger → api → case → domain → types`；`infrastructure → domain`；`domain` 不依赖基础设施/Web/ORM/JSON 库。两个 app 共用同一批 jar，靠**组件扫描边界**隔离 Bean（sidecar 只扫描 `trigger.http.inner`、`trigger.http.proxy`、`SnapshotPollJob`、`cases.runtime`、`domain.runtime`、`domain.shared`、数据面适配器与配置）。
+依赖规则：`app → trigger → api → case → domain → types`；`infrastructure → domain`；`domain` 不依赖基础设施/Web/ORM/JSON 库。`gateway-hook → api`（+ JDK HttpClient，网关依赖 optional），不依赖 `domain`/`case`/`sidecar`。两个 app 共用同一批 jar，靠**组件扫描边界**隔离 Bean（sidecar 只扫描 `trigger.http.inner`、`trigger.http.proxy`、`SnapshotPollJob`、`cases.runtime`、`domain.runtime`、`domain.shared`、数据面适配器与配置）。
 
 **关键包布局**
 
@@ -231,6 +231,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 | **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 6 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
 | **M2 数据面闭环** | ✅ 已完成 | runtime 模型与服务（语言协商/规则判定/标记方言/字段映射/格式/6 段过滤器）、快照同步与本地磁盘缓存、分片惰性加载与 LRU、`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、轮询任务。冒烟：en-US/zh-CN 复数渲染、枚举映射、日期格式化、无标记 miss、未命中/关闭/已翻/压缩 skip、在线发布新版本自动切、应急总闸、回滚旧版、离线缓存启动、无快照 degraded 透传 |
 | **M3 代理接入** | ✅ 已完成 | 代理路由配置与最长前缀匹配、`ProxyController` 转发 + 回程转换 + 流式/超限透传、错误码 404/413/502/504、控制面/数据面扫描隔离。冒烟：en-US/zh-CN 命中、POST 请求体与头过滤、超限/HTML/SSE/gzip/已翻/关闭透传、404/502/504、上游 500 透传 |
+| **可选：SCG 薄钩子** | ✅ 已完成 | `wrench-i18n-gateway-hook`（`HookProperties`/`HookSkipDecider`/`HookClient`/`SimpleCircuitBreaker`/`I18nGatewayHookFilter`/自动装配）+ 独立演示项目 `D://IdeaProjects//wrench-i18n-scg-demo`。冒烟：网关命中翻译、query 覆盖、无标记/HTML/关闭透传、超限自动切流式透传、sidecar 停止时失败透传 |
 | **运维交付** | ✅ 已完成 | 根目录 `Dockerfile`/`.dockerignore`、`docs/runbook.md`（配置、发布/回滚/应急、监控告警、故障处理、备份、安全清单）；旧项目兼容与迁移按需求取消 |
 
 ---
@@ -342,3 +343,33 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - `Dockerfile`：单文件多阶段构建（`maven:3.9-eclipse-temurin-17` → `eclipse-temurin:17-jre`），通过 `--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 选择产物；`.dockerignore` 排除 `target/`、`data/`、IDE 与日志。
 - `docs/runbook.md`：组件与端口、控制面/数据面配置项、首次部署顺序、发布/回滚/应急总闸命令、`/inner/v1/status` 观测字段、监控告警阈值建议（状态轮询 + 日志关键字 + 代理错误率）、故障处理表、备份恢复与安全清单。
 - 已知边界：管理接口当前未强制鉴权（需内网/网关限制）；代理不处理压缩响应；分发产物丢失时可从 MySQL 数据重新发布生成新版本。
+
+---
+
+## 18. 可选：Spring Cloud Gateway 薄钩子
+
+**模块与依赖**
+
+- `wrench-i18n-gateway-hook`：只依赖 `wrench-i18n-api`（协议常量与 DTO）+ JDK `HttpClient` + Jackson；`spring-cloud-starter-gateway` 为 optional（由宿主网关提供）。
+- 包结构：`hook.config.HookProperties`、`hook.core.{HookSkipDecider,HookClient,SimpleCircuitBreaker}`、`hook.gateway.I18nGatewayHookFilter`、`hook.autoconfigure.I18nHookAutoConfiguration`；通过 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 自动装配。
+
+**过滤器行为**
+
+- 实现 `GlobalFilter, Ordered`，order = `-100`（早于 `NettyWriteResponseFilter(-1)` 包装响应对象），因此 `exchange.mutate().response(decorator)` 对后续路由/写出过滤器生效。
+- 请求级准入：路由 Ant 白名单（`route-patterns`，空为全部）+ 客户端 `X-I18n: off` 跳过，不碰响应体。
+- 响应级准入：JSON/`+json`/`text/plain`、`Content-Encoding` 为空/identity、未带 `X-I18n-Applied`、已知 `Content-Length` 不超过 `max-body-bytes`（未知长度允许进入有界缓冲）；不满足直接 `super.writeWith(body)` 流式透传。
+- 有界缓冲：逐块读取（`BaseSubscriber` 每次请求 1 个 buffer）累计 ≤ `max-body-bytes`；正常结束则调用 `HookClient`；中途超限则把已缓冲字节与当前块交给 `Sinks.many().unicast().onBackpressureBuffer()`，后续块直接透传并完整结束响应（不丢弃、不 OOM）。
+- `HookClient`：`HttpClient.sendAsync` 异步调用（不阻塞 Netty 事件循环），`HttpRequest.timeout = read-timeout-ms`；`SimpleCircuitBreaker` 连续失败达到阈值后短路 `circuit-breaker-open-ms`，仅放一个探测请求；任何失败/超时/非 200 返回 `changed=false` 原样透传。
+- 回写：`changed=true` 时按 `X-I18n-Delta` 删头（`ETag`/`Content-MD5`）、设头（`Content-Language`/`X-I18n-Applied`/`X-I18n-Status`）、合并 `Vary`、删除 `Transfer-Encoding` 并重算 `Content-Length`；未改动保持上游原始字节与响应头。
+- 语言信号与代理模式一致：query `locale/lang` > `X-I18n-Locale` > `X-I18n-User-Locale` > Cookie > `Accept-Language`；`X-I18n-Tenant/Channel/User-Key` 用于规则匹配（不强制要求请求带这些头，缺省由规则决定）。
+
+**验证结果**
+
+- 主工程 `mvn test`：61 个单测全部通过（gateway-hook 7 个：路由/准入/大小/标记判断、请求头映射与 Delta 解码、未命中、失败熔断、超时透传）。
+- 演示项目 `D://IdeaProjects//wrench-i18n-scg-demo`（Spring Boot 3.2.12 + Spring Cloud 2023.0.3）：
+  - `GET /api/order/detail`（`Accept-Language: en-US`）经网关返回 `Paid / 3 items / Dec 22, 2026 / Cancel order / View details`，响应头含 `Content-Language`、`X-I18n-Applied: 1`、`X-I18n-Status: hit`、`Vary`，`Content-Length` 重算为 244；
+  - zh-CN 返回对应中文；query `locale=en-US` 覆盖 `Accept-Language: zh-CN`；
+  - 无标记 JSON 返回 `miss` 原文；HTML 响应直接透传；`X-I18n: off` 不调用数据面；
+  - 上游 300KB chunked JSON 超过 `max-body-bytes=262144` 时自动切换为流式透传，完整返回 300072 字节且不改写；
+  - 停止 sidecar 后请求 `detail` 仍返回 HTTP 200 原始未翻译 JSON（fail-open）。
+- 已知限制：必须显式配置 `route-patterns` 白名单（空表示全部路由）；压缩响应、非 JSON/文本、`writeAndFlushWith` 流式写出不拦截；网关若在钩子之前压缩/签名/加密响应需调整过滤器顺序；`/inner/v1/transform` 当前未做 token 校验，远程部署需网络隔离或后续增加校验。

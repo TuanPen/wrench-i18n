@@ -63,6 +63,37 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `proxy.max-request-bytes` | `1048576` | 转发请求体上限，超过返回 413 |
 | `proxy.routes[]` | 空 | `id` / `match-prefix` / `upstream` / `default-locale` |
 
+### 3.3 网关薄钩子（可选，Spring Cloud Gateway）
+
+仅当网关采用 Spring Cloud Gateway 且允许在网关进程内加过滤器时使用；此时网关路由直接指向上游，数据面关闭代理（`proxy.enabled=false`）只提供 `/inner/v1/transform`。
+
+网关工程引入依赖：
+
+```xml
+<dependency>
+  <groupId>vip.changpeng</groupId>
+  <artifactId>wrench-i18n-gateway-hook</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
+</dependency>
+```
+
+配置项（`wrench.i18n.hook.*`，自动装配）：
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 是否启用钩子自动装配 |
+| `sidecar-url` | `http://127.0.0.1:18080` | 数据面地址；同机走回环 |
+| `connect-timeout-ms` | `50` | 连接超时 |
+| `read-timeout-ms` | `30` | 单次调用总超时上限（生产建议 30–50ms） |
+| `max-body-bytes` | `262144` | 有界缓冲上限；超限自动切流式透传 |
+| `route-patterns` | `[]` | 允许处理的路由 Ant 模式；建议配置白名单 |
+| `marker-required` | `false` | 仅响应含 `$i18n{` 才调用（映射/格式化-only 规则保持 false） |
+| `route-default-locale` | 空 | 路由默认语言 |
+| `circuit-breaker-threshold` | `5` | 连续失败阈值，达到后熔断 |
+| `circuit-breaker-open-ms` | `5000` | 熔断打开时长 |
+
+注意：钩子只拦截正常 `writeWith` 响应（`writeAndFlushWith` 流式写出不拦截）；只处理未压缩的 JSON/`+json`/`text/plain`；失败/超时/熔断均原样透传上游响应，不改变状态码；同一路流量不要同时经过代理与钩子，避免重复转换（`X-I18n-Applied` 会跳过已翻响应）。
+
 ## 4. 首次部署顺序
 
 1. 创建 MySQL 库并执行 `docs/sql/schema.sql`。
@@ -70,7 +101,9 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 3. 配置命名空间、语言、词条、规则、映射集。
 4. `POST /api/v1/admin/releases/validate` 通过后 `POST /api/v1/admin/releases/publish`。
 5. 启动数据面，检查 `GET /inner/v1/status`：`ready=true` 且 `version` 为刚发布的版本。
-6. 网关把目标路由指向数据面（同机 `127.0.0.1:18080`，远程多实例用内网 Service/地址列表）；数据面 `proxy.routes` 配好路径前缀到原上游。
+6. 按接入形态二选一：
+   - 代理接入：网关把目标路由指向数据面（同机 `127.0.0.1:18080`，远程多实例用内网 Service/地址列表），数据面 `proxy.routes` 配好路径前缀到原上游；
+   - 薄钩子接入：网关路由直接指向原上游，网关工程引入 `wrench-i18n-gateway-hook` 并配置 `wrench.i18n.hook.*`，数据面 `proxy.enabled=false`。
 7. 先接一条低风险路由验证：命中翻译、未命中透传、404/502/504、`X-I18n-Applied` 防二次翻译。
 
 ## 5. 日常操作

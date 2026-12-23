@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.2.12 · Maven 多模块
-- 当前进度：**M0–M3 已完成**（`mvn package` 通过，54 个单测通过；控制面/数据面/代理壳冒烟通过）；另交付 `Dockerfile` 与运维手册；不包含旧项目兼容/迁移
+- 当前进度：**M0–M3 已完成**（`mvn package` 通过，61 个单测通过；控制面/数据面/代理壳冒烟通过）；另交付 `Dockerfile`、运维手册与可选的 Spring Cloud Gateway 薄钩子模块；不包含旧项目兼容/迁移
 
 ## 设计决策
 
@@ -30,15 +30,16 @@ wrench-i18n/
 ├── wrench-i18n-trigger          # http/{admin,inner,distribution,proxy} · job
 ├── wrench-i18n-control-app      # 启动壳 1：控制面（管理 API / 控制台 / 发布 / 分发）:18081
 ├── wrench-i18n-sidecar-app      # 启动壳 2：数据面 + 代理壳 :18080
+├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（hook-core + 过滤器 + 自动装配）
 └── docs/                        # design.md · sql/schema.sql · dev-ops/docker-compose.yml
 ```
 
-依赖方向：`app → trigger → api → case → domain → types`，`infrastructure → domain`；`domain` 不依赖 Web/ORM/JSON/基础设施。
+依赖方向：`app → trigger → api → case → domain → types`，`infrastructure → domain`；`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `api`（协议常量/DTO）+ JDK `HttpClient`，不依赖 `domain`/`case`/`sidecar`。
 
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 54 个：共享内核 25 + 领域 24 + 用例 2 + 基础设施 3）
+# 1) 编译并运行单测（当前 61 个：共享内核 25 + 领域 24 + 用例 2 + 基础设施 3 + gateway-hook 7）
 mvn test
 
 # 2) 打包两个启动壳
@@ -119,10 +120,46 @@ wrench:
 | `/inner/v1/status` | 版本、应急标志、缓存状态 |
 | `/api/**`（按 `proxy.routes` 配置） | 代理入口：转发上游 → 回程转换 → 返回 |
 
+## Spring Cloud Gateway 薄钩子（可选）
+
+网关具备响应后置扩展点时，可以不再走代理路由，改为在网关响应出口加一个薄过滤器，调用已有 `/inner/v1/transform`：
+
+```xml
+<dependency>
+    <groupId>vip.changpeng</groupId>
+    <artifactId>wrench-i18n-gateway-hook</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+</dependency>
+```
+
+```yaml
+wrench:
+  i18n:
+    hook:
+      enabled: true
+      sidecar-url: http://127.0.0.1:18080
+      connect-timeout-ms: 50
+      read-timeout-ms: 30        # 单次调用总超时上限，生产建议 30-50ms
+      max-body-bytes: 262144
+      route-patterns:
+        - /api/order/**
+      circuit-breaker-threshold: 5
+      circuit-breaker-open-ms: 5000
+```
+
+- 自动装配 `I18nGatewayHookFilter`（Spring Cloud Gateway `GlobalFilter`，order=-100，早于 `NettyWriteResponseFilter`）；
+- 只处理白名单路由内、JSON/`+json`/`text/plain`、`identity` 编码、未带 `X-I18n-Applied` 的响应；其余流式透传；
+- 有界缓冲：≤ `max-body-bytes` 尝试转换，未知长度/超限自动切为流式透传；
+- 异步调用 + 超时 + 轻量熔断；失败/超时/熔断/数据面无快照一律返回上游原文，不改状态码；
+- 不改业务上游代码；与代理模式同一协议、同一份快照，只是调用位置从数据面转到网关插件。
+
+演示项目（独立目录）：`D://IdeaProjects//wrench-i18n-scg-demo`（Spring Boot 3.2.12 / Spring Cloud 2023.0.3，`demo-gateway:18082` + `demo-upstream:19090`），启动与验证步骤见项目内 `README.md`。
+
 ## 交付与运维
 
 - 镜像：根目录 `Dockerfile`，`--build-arg APP_MODULE=wrench-i18n-control-app|wrench-i18n-sidecar-app` 复用；
-- 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)。
+- 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
+- Spring Cloud Gateway 薄钩子演示项目：`D://IdeaProjects//wrench-i18n-scg-demo`。
 
 ## 文档
 
