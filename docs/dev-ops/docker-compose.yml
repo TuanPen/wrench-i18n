@@ -1,0 +1,35 @@
+# 本地依赖环境（MySQL 8 + MinIO）。
+# MinIO 仅在控制面 distribution.type=s3 时需要；起步用 local 目录可以只起 mysql：
+#   docker compose up -d mysql
+version: "3.8"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: wrench-i18n-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: wrench_i18n
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - ./mysql-data:/var/lib/mysql
+      - ../sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  # 开源对象存储（S3 兼容），用于快照产物存储；控制面通过 distribution.type=s3 接入
+  minio:
+    image: minio/minio:latest
+    container_name: wrench-i18n-minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ./minio-data:/data

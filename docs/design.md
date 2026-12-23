@@ -1,0 +1,252 @@
+# wrench-i18n 设计说明（B 方案 · DDD 六边形架构）
+
+> 代码根：`D:\IdeaProjects\wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
+> 规范：`xfg-ddd-skills`（Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包）
+> 状态：**M0 骨架与契约已完成并通过构建**；M1 控制面 / M2 数据面 / M3 代理接入待编码（见第 12 节）
+
+---
+
+## 1. 决策记录（已确认）
+
+| # | 决策 | 说明 |
+|---|---|---|
+| D1 | **全新工程，不修改旧项目** | 目录 `D:\IdeaProjects\wrench-i18n`，与 `D:\IdeaProjects\myi18n` 无代码依赖；旧数据后续用导入脚本迁移（M4） |
+| D2 | **包名 `vip.changpeng.myi18n`** | 所有模块统一；groupId `vip.changpeng`，artifactId `wrench-i18n[-module]` |
+| D3 | **接入形态 = 翻译代理壳** | 扳手网关**没有**响应后置扩展点，也**不能**缓冲响应 → B 方案的"网关薄钩子"放不进去。改为：网关零代码，只把需要国际化的路由目标指向数据面；数据面转发到原上游并在回程执行同一转换管线。标准 `POST /inner/v1/transform` 接口仍保留，将来网关支持钩子可无缝切回 |
+| D4 | **快照分发：本地目录 + 分发接口为默认，另支持开源对象存储（S3 兼容 / MinIO）** | 控制面 `distribution.type=local|s3`；数据面始终只访问 `distribution.base-url` 的 HTTP 分发接口（控制面从本地目录读文件，或从 S3 流式转发），数据面不持有对象存储凭据 |
+| D5 | **不使用配置中心存储，v1 不使用 Redis** | 草稿/规则存控制面 MySQL；快照产物按内容寻址写分发目录/S3；发布互斥用指针表 CAS；数据面只读本地磁盘缓存 + 内存索引 |
+| D6 | **大词库** | 分片 + 分桶（`(namespace, locale, bucket)`，桶内按 module 哈希）；内容寻址只传变化分片；侧车本地盘缓存 + LRU 内存预算 + 惰性编译；发布流式构建 |
+
+---
+
+## 2. 总体架构
+
+```
+┌──────────────────────────── 控制面 wrench-i18n-control-app :18081 ───────────────────────────┐
+│ Console 静态页 / 管理 API /api/v1/admin/**           内部接口 /inner/v1/**                     │
+│  Trigger → Case → Domain[ catalog · policy · release ] ← Infrastructure(MySQL / 文件 / S3)      │
+│  发布：门禁责任链 → 流式构建分片 → 写产物(local 目录 或 MinIO/S3) → 指针 CAS → 审计              │
+└──────────────────────────────────────────────┬───────────────────────────────────────────────┘
+                                               │ 后台轮询：pointer / manifest / blob（HTTP）
+                                               ▼
+┌── 网关（零代码，只改路由）──┐        ┌──────────── 数据面 wrench-i18n-sidecar-app :18080 ─────────────┐
+│  路由 /api/order/** ────────┼──────▶ │  代理入口 /api/order/**  → 转发原上游 → 回程转换 → 回给网关      │
+│  （路由目标 = 数据面）       │        │  标准入口 POST /inner/v1/transform（保留给未来钩子/其他调用方）  │
+└───────────────────────────┘        │  runtime: Locale 协商 → 规则判定 → Admission→Scan→Render→      │
+                                      │           Mapping→Format→Rewrite 责任链                       │
+                                      │  L1 内存：编译分片索引(LRU)   L2 本地盘：blobs/manifests/pointer │
+                                      └────────────────────────────────┬────────────────────────────────┘
+                                                                       │ 转发原请求
+                                                                       ▼
+                                                              上游业务服务（零改造）
+```
+
+- **控制面**独立部署、可挂；挂了只影响改配置，不影响数据面翻译（数据面用本地缓存版本）。
+- **数据面**同一份程序两种距离：同机/同 Pod（`127.0.0.1:18080`，网关路由指向它）或远程多实例（`0.0.0.0:18080`，网关路由指向 Service/地址列表）。代理形态和 `/inner/v1/transform` 共用同一 runtime 管线。
+
+---
+
+## 3. 模块与依赖
+
+```
+wrench-i18n/
+├── wrench-i18n-types            # Response<T>、ResponseCode、AppException
+├── wrench-i18n-domain           # shared + catalog + policy + release + runtime
+├── wrench-i18n-api              # 协议常量（I18nProtocolConstants）、管理端/内部 DTO
+├── wrench-i18n-case             # 用例编排 cases.{catalog,policy,release,runtime}
+├── wrench-i18n-infrastructure   # adapter/{port,repository} · dao(+po) · gateway(+dto) · redis(预留) · config
+├── wrench-i18n-trigger          # http/{admin,inner,distribution,proxy} · job
+├── wrench-i18n-control-app      # 启动壳 1：控制面（含数据源、MyBatis、静态控制台）
+├── wrench-i18n-sidecar-app      # 启动壳 2：数据面 + 代理壳（exclude DataSourceAutoConfiguration）
+└── docs/                        # design.md · sql/schema.sql · dev-ops/docker-compose.yml
+```
+
+依赖规则：`app → trigger → api → case → domain → types`；`infrastructure → domain`；`domain` 不依赖基础设施/Web/ORM/JSON 库。两个 app 共用同一批 jar，靠**组件扫描边界**隔离 Bean（sidecar 只扫描 `trigger.http.inner`、`trigger.http.proxy`、`SnapshotPollJob`、`cases.runtime`、`domain.runtime`、`domain.shared`、数据面适配器与配置）。
+
+**关键包布局**
+
+| 模块 | 包（自 `vip.changpeng.myi18n` 起） |
+|---|---|
+| types | `types.common` / `types.enums` / `types.exception` |
+| domain | `domain.shared.model.valobj`（`LocaleTagVO`、`MessageTemplateVO`、`PlaceholderSignatureVO`、`PlaceholderKindEnumVO`、`PluralRules`）；`domain.{catalog,policy,release,runtime}.{adapter.repository,adapter.port,model.aggregate,model.entity,model.valobj,service}` |
+| api | `api.constant.I18nProtocolConstants`；`api.dto.admin` / `api.dto.inner`（DTO 全以 `DTO` 结尾） |
+| case | `cases.{catalog,policy,release,runtime}` + `impl.{Xxx}CaseImpl` |
+| infrastructure | `infrastructure.adapter.{port,repository}` / `dao` / `dao.po` / `gateway` / `gateway.dto` / `redis` / `config` |
+| trigger | `trigger.http.{admin,inner,distribution,proxy}` / `trigger.job` |
+
+**命名**：领域服务 `I{Xxx}Service`/`{Xxx}ServiceImpl`；仓储 `I{Xxx}Repository`/`{Xxx}Repository`（无 Impl）；端口 `I{Xxx}Port`/`{Xxx}Port`；用例 `I{Xxx}Case`/`{Xxx}CaseImpl`；DAO/PO `I{Xxx}Dao`/`{Xxx}PO`。
+
+---
+
+## 4. 领域模型概览
+
+| 上下文 | 聚合 / 关键对象 | 领域服务与模式 |
+|---|---|---|
+| `catalog` | `KeyAggregate`（译文状态机 DRAFT→REVIEWED、废弃、占位符签名）、`LocaleRegistryAggregate`（别名、回退、方向、回退成环校验）、`NamespaceAggregate`（缺失策略、嵌入标记开关）、`TranslationEntity` | `IKeyService` + 校验责任链（`KeyFormatFilter` → `TemplateSyntaxFilter` → `PlaceholderConsistencyFilter` → `LengthBudgetFilter`）、`ILocaleRegistryService`、`INamespaceService` |
+| `policy` | `RuleSetAggregate`（有序规则）、`RuleEntity`（`RuleConditionVO`/`RuleActionVO`）、`MappingSetAggregate`（精确值、冲突校验） | `IRuleService`（遮蔽/不可达检测）、`IMappingService` |
+| `release` | `ReleaseAggregate`（不可变版本 READY/FAILED）、`ActivePointerAggregate`（`activate`/`rollbackTo`/`setEmergency` 走 CAS）、`AuditRecordEntity` | `IReleaseService`、`ISnapshotBuildService`（按 `(ns, locale, bucket)` 流式构建、内容寻址）、`IReleaseValidateService` + 7 个 GateFilter |
+| `runtime` | `CompiledSnapshotAggregate`（只读）、`LocaleContextVO`、`RuleDecisionVO`、`TransformCommandEntity`、`TransformContextEntity`、`TransformResultVO`、`HeaderDeltaVO` | `ILocaleResolveService`、`ISnapshotManageService`、`ISnapshotCompileService`、`IRuleDecisionService`、`ITransformService`（6 段责任链：`AdmissionFilter` → `MarkerScanFilter` → `RenderFilter` → `MappingFilter` → `FormatFilter` → `RewriteFilter`）、`IFormatService`、标记方言策略（`I18nMarkerDialectStrategy`、兼容 `LegacyMarkerDialectStrategy`） |
+| 共享内核 | `LocaleTagVO`、`MessageTemplateVO`、`PlaceholderSignatureVO`、`PlaceholderKindEnumVO` | `LocaleTagVO.fallbackChain()`（精确→去地区→去文字）；`MessageTemplateVO` 解析/校验/线程安全渲染（ICU 子集：`{x}`、number/date/time、plural/select/selectordinal、`#`、转义 `\{`/`\}`/`\\`）；签名比对只看参数名+种类（复数类别因语言而异，不纳入比对） |
+
+**两条显式 ADR 例外**（其余严格遵循技能包结构，禁止 `persistent/`）：
+1. `SnapshotCacheRepository`（`infrastructure/adapter/repository`）：数据面本地磁盘快照缓存，自包含 JDK NIO（blobs / manifests / pointer.json），接口 `ISnapshotCacheRepository` 定义在 domain。
+2. `BodyCodecPort`（`infrastructure/adapter/port`）：请求体 JSON 扫描/字符串重写，纯本地编解码库实现，token 级保留数字/null/结构；接口 `IBodyCodecPort` 定义在 domain。
+
+---
+
+## 5. 接入形态：翻译代理壳（已确认 D3）
+
+### 5.1 网关侧只做一件事：改路由目标
+
+以"路由/前缀 → 数据面地址"为例（扳手网关按其路由模型配置，不需要代码扩展）：
+
+| 网关路由 | 原目标 | 改后目标 | 路径是否改写 |
+|---|---|---|---|
+| `/api/order/**` | `order-service` | `http://wrench-i18n-sidecar:18080`（同机 `127.0.0.1:18080`） | 不改写，原路径+query 透传 |
+| `/api/other/**` | 其他服务 | 保持不动 | — |
+
+数据面侧用配置声明"路径前缀 → 原上游"映射（不允许客户端指定上游，避免 SSRF）：
+
+```yaml
+wrench:
+  i18n:
+    sidecar:
+      proxy:
+        enabled: true
+        connect-timeout-ms: 1000
+        read-timeout-ms: 5000
+        routes:
+          - id: order
+            match-prefix: /api/order/
+            upstream: http://order-service:8080
+```
+
+### 5.2 一次代理请求的完整流程
+
+```
+Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
+           └─▶ 数据面 ProxyController（trigger.http.proxy）
+                ① 路由匹配：match-prefix 最长匹配 → routeId + upstream base URL
+                   （/inner/** 与 /api/v1/** 永远不走代理；未命中任何代理路由 → 404）
+                ② 语言信号采集（来自客户端请求，不信任上游）：
+                   query locale/lang > X-Locale > 用户偏好头（可由扳手网关注入，如 X-User-Locale）
+                   > cookie locale > Accept-Language > 旧 language 头 > 路由默认 > 全局默认
+                   （规则里配置的 header 名可在 proxy 配置中改名）
+                ③ 转发原上游：方法、路径、query、请求体、业务头（剔除 hop-by-hop 与内部头）
+                   Content-Encoding 原样透传；不缓存请求体
+                ④ 读取上游响应（受 max-body-bytes=256KB 约束）：
+                   - 准入通过（状态码允许、Content-Type 为 json/plain、Content-Encoding=identity、
+                     非流式、大小 ≤ 上限、未被标记已翻过、请求未带 X-I18n: off）→ 缓冲响应体
+                   - 不满足（超限 / 流式 / 压缩 / 非文本 / 签名类）→ 不缓冲，直接流式透传原响应
+                ⑤ 调 ITransformCase（与 /inner/v1/transform 同一管线）：
+                   LocaleResolveService → RuleDecisionService → Admission→Scan→Render→Mapping→Format→Rewrite
+                   读取当前快照版本（请求内固定一个版本）
+                ⑥ 回写：
+                   - changed=true：写新 body，重算 Content-Length，应用 HeaderDelta（设 Content-Language、
+                     追加 Vary、删 ETag/Content-MD5），追加 X-I18n-Applied: {version}
+                   - changed=false（miss/skip/degraded）：把缓冲的原响应原样写回
+                ⑦ 记录：verdict、耗时、版本、missing key 数（不记译文/用户数据）
+```
+
+- **翻译侧失败**（缺词、模板异常、快照未加载）永远不改变上游响应的语义：返回 `changed=false` + 原文，或 `degraded` 后原文。
+- **上游失败/超时**：按代理配置超时返回 504/502（这是代理自身可用性语义，与翻译降级无关）；不重试非幂等请求。
+- **与 `X-I18n-Applied`**：已带该头的上游响应不再转换（防多层代理/网关重复翻译）。
+- **`Vary` 与缓存**：转换后的响应追加 `Vary: Accept-Language, X-Locale`；上游可带 `Cache-Control`，但转换结果不进入共享缓存；带强 `ETag`/`If-None-Match` 的可缓存接口建议在规则中列为 SKIP（v1 行为：命中转换时移除 `ETag`、`Content-MD5`）。
+
+### 5.3 标准数据面入口（保留）
+
+`POST /inner/v1/transform`：原始响应字节为 body，元数据放 `X-I18n-*` 头；响应 `X-I18n-Changed / Verdict / Locale / Version / Delta`。协议常量在 `api.constant.I18nProtocolConstants`。未来网关支持后置扩展点、或需要远程实时翻译时，直接切回调用该接口即可，领域与管线不变。
+
+`POST /inner/v1/locale/resolve`、`GET /inner/v1/status` 同样保留。
+
+---
+
+## 6. 数据面运行时（执行要点）
+
+- `SnapshotPollJob`（每 10s + 0–3s 抖动）：`GET {base-url}/inner/v1/distribution/pointer` → 版本或 `emergencyDisabled` 变化 → 拉 manifest → 只下载本地没有的 `sha256` blob → 校验 → 编译热分片 → 单飞锁内**原子替换** `volatile CompiledSnapshotAggregate` → 清理超出 `retention-versions` 的旧版本。
+- 启动：先读本地 `pointer.json` + 缓存 manifest/blob；无缓存则同步拉一次；失败保持空快照（全部 `degraded` 透传）并重试，不阻塞端口监听。
+- 运行期缺分片：只从本地磁盘缓存加载（LRU 淘汰后复载），不访问网络；缓存文件缺失时才同步下载一次并计数。
+- 词典查找：`(namespace, locale, bucket=hash(module)%bucketCount)` → 分片索引（有序 key 数组 + 编译模板）→ 命中；`materializeFallback=true` 时缺译文在构建期已回退物化，运行时不走回退链。
+- 性能预算：命中增量 P99 ≤ 1.5ms（本机代理形态含上游以外仅本机处理）；热态外部调用 0；内存 `memory-budget-mb` 默认 512；单请求 body 上限 256KB。
+
+---
+
+## 7. 分发与快照存储（已确认 D4/D5）
+
+```
+{s3 或 local-dir}/
+├── pointers/{scope}.json            # {"activeVersion":100,"emergencyDisabled":false,"manifestChecksum":"sha256:...","updatedAt":"..."}
+├── manifests/{version}.json         # 版本清单：locales、namespaces、bucketCounts、rules、mappings、shards[]
+└── blobs/{sha256}.json.gz           # 内容寻址不可变产物：词典分片、rules.json、mappings/{setId}.json
+```
+
+- **`distribution.type=local`**（默认）：产物写 `local-dir` 目录，`DistributionController` 直接读文件流式返回。
+- **`distribution.type=s3`**（开源对象存储 MinIO 等 S3 兼容）：`SnapshotArtifactGatewayService` 以 S3 API 写入同结构的 key；`DistributionController` 从 S3 取流回给数据面（数据面只需 `base-url` + `X-Internal-Token`，不持有存储凭据）。若对象存储已做内网直出，也可把 `base-url` 直接指向它。
+- 内容寻址：发布只写新 `sha256`；数据面升级只拉本地没有的 blob；旧版本保留 `retention-versions`（默认 5）且 ≥ 7 天。
+- 应急总闸：`i18n_active_pointer.emergency_disabled=1`，数据面下一轮轮询后全部 `SKIP`（不翻不改），不依赖发布新版本。
+- 分发接口：`GET /inner/v1/distribution/pointer|manifests/{version}|blobs/{sha256}`，需 `X-Internal-Token`（`I18N_INTERNAL_TOKEN` 环境变量注入）。
+
+---
+
+## 8. 契约速查
+
+| 项 | 内容 |
+|---|---|
+| 标记 | `$i18n{key}` / `$i18n{key; n=3, name="Tom"}`；key = `namespace.module.name`；转义 `$$i18n{`；渲染产物不再扫描 |
+| 模板 | ICU 子集：`{arg}`、`{arg, number[, integer|percent|currency|pattern]}`、`{arg, date|time[, short|medium|long|full|pattern]}`、`plural`、`select`、`selectordinal`、`#`；长度 ≤ 1000、参数 ≤ 16、嵌套 ≤ 4；plural 类必须含 `other` |
+| 语言优先级 | query `locale`/`lang` > `X-Locale` > 用户偏好 > cookie `locale` > `Accept-Language` > 旧 `language` 头（`CN→zh-CN`、`US→en-US`、`GB→en-GB`） > 路由默认 > 全局默认 |
+| 回退链 | 精确 → 去地区 → 去文字 → 语言（注册表变体映射：`zh-TW→zh-Hant`、`zh-CN→zh-Hans` 等） |
+| 响应头 | `Content-Language`、`Vary`、`X-I18n-Applied: {version}`、`X-I18n-Status`（可选） |
+| 管理 API | `/api/v1/admin/{namespaces,locales,keys,rules,mapping-sets,releases,pointer,audits,simulate}`（统一 `Response<T>`） |
+
+---
+
+## 9. 配置摘要
+
+- 控制面：`application.yml`（`wrench.i18n.control.*`）—— `distribution.type=local|s3`、`local-dir`、`release.*`、内部/管理令牌。数据源在 M1 接入。
+- 数据面：`application.yml`（`wrench.i18n.sidecar.*`）—— `bind/port`、`data-dir`、`distribution.*`、`poll.*`、`body.*`、`index.*`、`transform.*`、`proxy.*`。
+- 安全：`I18N_INTERNAL_TOKEN`、`I18N_ADMIN_TOKEN` 通过环境变量注入；仓库不存任何明文凭据。
+
+---
+
+## 10. 数据库
+
+11 张表见 `docs/sql/schema.sql`：`i18n_locale`、`i18n_namespace`、`i18n_key`（含 `legacy_keys` 兼容旧标记）、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`。Mapper XML 位于 `wrench-i18n-control-app/src/main/resources/mybatis/mapper/`（M1 添加）。
+
+---
+
+## 11. 与旧项目 myi18n 的关系
+
+- 原 `D:\IdeaProjects\myi18n` **不做任何修改**。
+- 不复用旧实现（`TranslationAspect`、`I18nUtils` 正则替换、`MyRedisCacheImpl` 双 key、`TimerTask`）；M4 提供 `t_i18n_allocate → i18n_*` 导入脚本与 `legacy_keys` 兼容方言。
+- 旧明文凭据（旧仓库 `application-dev/prod.yml`）需自行轮换，与新工程无关。
+
+---
+
+## 12. 里程碑与当前状态
+
+| 里程碑 | 状态 | 内容 / 退出标准 |
+|---|---|---|
+| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`（含 25 个单测全部通过）、两个启动壳可编译、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO） |
+| **M1 控制面闭环** | ⏳ 下一步 | catalog/policy/release 聚合与服务、MyBatis DAO/PO/XML、管理 API、门禁链、流式快照构建、分发接口（local + s3）、最小控制台；退出：API 建词条 → 发布 → 分发接口可下载 → 回滚/应急演练通过 |
+| **M2 数据面闭环** | 待做 | runtime 全部服务与 6 段责任链、快照同步/本地缓存/编译/LRU、`/inner/v1/transform`、`/status`；黄金样例与压测 |
+| **M3 代理接入** | 待做 | `ProxyController`（转发 + 回程转换 + 流式/超限透传）、路由配置、端到端联调（命中/未命中/上游不可用/数据面不可用） |
+| **M4 迁移与收尾** | 待做 | 旧表导入脚本、兼容方言、旧服务下线、监控告警、Dockerfile、runbook |
+
+---
+
+## 13. 代理形态新增的注意事项
+
+1. **代理自身是业务链路的一环**：上游超时/重试/连接池/keep-alive/请求体转发都要配好；数据面挂了会导致指向它的路由不可用（不像钩子形态"只是不翻"）。按路由灰度接入，先接低风险接口；sidecar 至少 2 实例（远程模式）或进程守护（同机）。
+2. **请求体转发**：默认只支持"可重复读/一次性转发"的请求；大文件上传（multipart）建议不纳入代理路由。M3 支持普通 JSON/表单请求体（上限可配，默认 1MB）。
+3. **响应类型**：只有 `application/json` 与 `text/plain` 走转换；其余（HTML/文件/SSE/压缩/超限）流式透传。
+4. **缓存与幂等**：转换后的响应不共享缓存；`GET` 幂等可直接重试上游，`POST` 不自动重试。
+5. **HTTPS**：网关到数据面走内网 HTTP，数据面到上游按上游实际协议。
+
+---
+
+## 14. 编码约定
+
+- 注释简单能看懂即可：只写约束、不变量、契约要点或"为什么"，不复述代码；中文短句；不写 AI 相关字样。
+- 提交按主题分批：骨架 / 类型与协议 / 共享内核 / 启动壳 / 文档 / 每个功能增量各为一个提交。
+- 模块内命名、包结构与依赖方向见第 3、4 节；禁止 `persistent` 包；ADR 例外只允许第 4 节两处。
