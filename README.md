@@ -18,6 +18,11 @@
 
 完整设计见 [`docs/design.md`](docs/design.md)，表结构见 [`docs/sql/schema.sql`](docs/sql/schema.sql)。
 
+## 控制台（Wrench i18n Console）
+
+- 前端：`docs/web/RuoYi-Vue3-master`（基于若依 Vue3 改造，已清理为最小壳并新增国际化页面：词条译文、命名空间、语言、映射、规则、发布回滚、审计），页面标题与包名统一为 `Wrench i18n` / `wrench-i18n-console`。
+- 后端：整合在 `D://RuoYi-Vue-springboot3`（若依 Spring Boot 3.5.16 底座 + `ruoyi-i18n` 模块，端口 8080），同时托管若依管理接口与国际化控制面 `/api/v1/admin/**`、分发接口 `/inner/v1/distribution/**`；数据面 sidecar 仍在本工程。
+
 ## 模块
 
 ```
