@@ -27,7 +27,7 @@ class LocaleResolveServiceImplTest {
                 .locales(new ArrayList<>(List.of("zh-CN", "en-US")))
                 .bucketCounts(buckets)
                 .build();
-        return CompiledSnapshotAggregate.compile(1L, manifest, null, List.of(), null, 1024);
+        return CompiledSnapshotAggregate.compile(1L, manifest, null, List.of(), Map.of(), null, 1024);
     }
 
     @Test

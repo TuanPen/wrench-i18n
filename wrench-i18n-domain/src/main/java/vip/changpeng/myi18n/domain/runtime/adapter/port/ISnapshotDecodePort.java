@@ -19,4 +19,7 @@ public interface ISnapshotDecodePort {
 
     /** 分片 blob -> key -> 模板原文 */
     Map<String, String> decodeShardEntries(byte[] gzBlob);
+
+    /** 旧标记兼容索引 blob -> module.label -> fullKey */
+    Map<String, String> decodeLegacyAliases(byte[] gzBlob);
 }

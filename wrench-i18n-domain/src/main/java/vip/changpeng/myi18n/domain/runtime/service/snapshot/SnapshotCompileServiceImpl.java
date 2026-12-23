@@ -14,9 +14,10 @@ public class SnapshotCompileServiceImpl implements ISnapshotCompileService {
 
     @Override
     public CompiledSnapshotAggregate compile(long version, SnapshotManifestVO manifest, RuleSetAggregate ruleSet,
-                                             List<MappingSetAggregate> mappingSets, IShardLoaderPort shardLoader,
-                                             long memoryBudgetBytes) {
-        return CompiledSnapshotAggregate.compile(version, manifest, ruleSet, mappingSets, shardLoader,
-                memoryBudgetBytes);
+                                             List<MappingSetAggregate> mappingSets,
+                                             java.util.Map<String, String> legacyAliases,
+                                             IShardLoaderPort shardLoader, long memoryBudgetBytes) {
+        return CompiledSnapshotAggregate.compile(version, manifest, ruleSet, mappingSets, legacyAliases,
+                shardLoader, memoryBudgetBytes);
     }
 }

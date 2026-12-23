@@ -40,6 +40,8 @@ public class SnapshotManifestVO {
     private ArtifactRefVO rules;
     @Builder.Default
     private Map<String, ArtifactRefVO> mappings = new LinkedHashMap<>();
+    /** 旧标记兼容索引：module.label -> fullKey；无旧标记时为 null */
+    private ArtifactRefVO legacyAliases;
     @Builder.Default
     private List<ShardRefVO> shards = new ArrayList<>();
 }

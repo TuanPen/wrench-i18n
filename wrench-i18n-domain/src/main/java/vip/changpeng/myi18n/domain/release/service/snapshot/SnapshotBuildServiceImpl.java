@@ -147,6 +147,23 @@ public class SnapshotBuildServiceImpl implements ISnapshotBuildService {
                 ? RuleSetAggregate.builder().scope("default").build() : command.getRuleSet();
         ArtifactRefVO rulesRef = putBlobGz(codecPort.serializeRules(ruleSet));
 
+        Map<String, String> legacyAliasMap = new TreeMap<>();
+        if (command.getKeys() != null) {
+            for (KeyAggregate key : command.getKeys()) {
+                if (key.getLegacyKeys() == null || key.getLegacyKeys().isBlank() || key.getFullKey() == null) {
+                    continue;
+                }
+                for (String rawAlias : key.getLegacyKeys().split(",")) {
+                    String alias = rawAlias.trim();
+                    if (!alias.isEmpty()) {
+                        legacyAliasMap.put(alias, key.getFullKey());
+                    }
+                }
+            }
+        }
+        ArtifactRefVO legacyAliasesRef = legacyAliasMap.isEmpty()
+                ? null : putBlobGz(codecPort.serializeLegacyAliases(legacyAliasMap));
+
         Map<String, ArtifactRefVO> mappingRefs = new LinkedHashMap<>();
         if (command.getMappingSets() != null) {
             for (MappingSetAggregate set : command.getMappingSets()) {
@@ -170,6 +187,7 @@ public class SnapshotBuildServiceImpl implements ISnapshotBuildService {
                 .embeddedMarkerNamespaces(embeddedMarkerNamespaces)
                 .rules(rulesRef)
                 .mappings(mappingRefs)
+                .legacyAliases(legacyAliasesRef)
                 .shards(shards)
                 .build();
         byte[] manifestBytes = codecPort.serializeManifest(manifest);

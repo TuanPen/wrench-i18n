@@ -218,5 +218,10 @@ class SnapshotBuildServiceImplTest {
             node.put("mappingSetId", mappingSet.getId());
             return node.toString().getBytes(StandardCharsets.UTF_8);
         }
+
+        @Override
+        public byte[] serializeLegacyAliases(Map<String, String> aliases) {
+            return new String(new TreeMap<>(aliases).toString()).getBytes(StandardCharsets.UTF_8);
+        }
     }
 }

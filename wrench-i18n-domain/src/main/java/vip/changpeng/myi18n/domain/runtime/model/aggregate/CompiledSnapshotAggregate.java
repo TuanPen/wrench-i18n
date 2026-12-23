@@ -32,6 +32,7 @@ public final class CompiledSnapshotAggregate {
     private final SnapshotManifestVO manifest;
     private final RuleSetAggregate ruleSet;
     private final Map<String, MappingIndexVO> mappingIndexes;
+    private final Map<String, String> legacyAliases;
     private final Set<String> locales;
     private final Map<String, Integer> bucketCounts;
     private final Map<String, String> namespaceMissingPolicies;
@@ -44,11 +45,12 @@ public final class CompiledSnapshotAggregate {
     private long cachedBytes;
 
     private CompiledSnapshotAggregate(long version, SnapshotManifestVO manifest, RuleSetAggregate ruleSet,
-                                      List<MappingSetAggregate> mappingSets, IShardLoaderPort shardLoader,
-                                      long memoryBudgetBytes) {
+                                      List<MappingSetAggregate> mappingSets, Map<String, String> legacyAliases,
+                                      IShardLoaderPort shardLoader, long memoryBudgetBytes) {
         this.version = version;
         this.manifest = manifest;
         this.ruleSet = ruleSet == null ? RuleSetAggregate.builder().scope("default").build() : ruleSet;
+        this.legacyAliases = legacyAliases == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(legacyAliases));
         this.locales = Collections.unmodifiableSet(new LinkedHashSet<>(
                 manifest == null || manifest.getLocales() == null ? List.of() : manifest.getLocales()));
         this.bucketCounts = Collections.unmodifiableMap(new LinkedHashMap<>(
@@ -87,9 +89,11 @@ public final class CompiledSnapshotAggregate {
     public static CompiledSnapshotAggregate compile(long version, SnapshotManifestVO manifest,
                                                     RuleSetAggregate ruleSet,
                                                     List<MappingSetAggregate> mappingSets,
+                                                    Map<String, String> legacyAliases,
                                                     IShardLoaderPort shardLoader,
                                                     long memoryBudgetBytes) {
-        return new CompiledSnapshotAggregate(version, manifest, ruleSet, mappingSets, shardLoader, memoryBudgetBytes);
+        return new CompiledSnapshotAggregate(version, manifest, ruleSet, mappingSets, legacyAliases,
+                shardLoader, memoryBudgetBytes);
     }
 
     public long getVersion() {
@@ -114,6 +118,10 @@ public final class CompiledSnapshotAggregate {
 
     public boolean hasLocale(String locale) {
         return locale != null && locales.contains(locale);
+    }
+
+    public Map<String, String> getLegacyAliases() {
+        return legacyAliases;
     }
 
     public List<RuleEntity> orderedRules() {

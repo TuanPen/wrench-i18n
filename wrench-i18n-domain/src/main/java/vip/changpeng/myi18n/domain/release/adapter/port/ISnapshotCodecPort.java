@@ -19,4 +19,7 @@ public interface ISnapshotCodecPort {
     byte[] serializeRules(RuleSetAggregate ruleSet);
 
     byte[] serializeMappingSet(MappingSetAggregate mappingSet);
+
+    /** 旧标记兼容索引：module.label -> fullKey */
+    byte[] serializeLegacyAliases(Map<String, String> aliases);
 }

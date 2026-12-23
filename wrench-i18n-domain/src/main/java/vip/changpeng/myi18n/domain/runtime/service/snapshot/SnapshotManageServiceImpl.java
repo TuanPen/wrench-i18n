@@ -153,8 +153,9 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
                 cacheRepository.writeManifest(version, manifestBytes);
                 RuleSetAggregate rules = readRules(manifest);
                 List<MappingSetAggregate> mappings = readMappings(manifest);
+                Map<String, String> legacyAliases = readLegacyAliases(manifest);
                 CompiledSnapshotAggregate snapshot = compileService.compile(version, manifest, rules, mappings,
-                        new CacheFirstShardLoader(), memoryBudget);
+                        legacyAliases, new CacheFirstShardLoader(), memoryBudget);
                 this.current = snapshot;
                 this.emergencyDisabled = emergency;
                 cacheRepository.writePointer(pointer);
@@ -193,8 +194,9 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
             }
             RuleSetAggregate rules = readRules(manifest);
             List<MappingSetAggregate> mappings = readMappings(manifest);
+            Map<String, String> legacyAliases = readLegacyAliases(manifest);
             CompiledSnapshotAggregate snapshot = compileService.compile(version, manifest, rules, mappings,
-                    new CacheFirstShardLoader(), memoryBudget);
+                    legacyAliases, new CacheFirstShardLoader(), memoryBudget);
             this.current = snapshot;
             this.emergencyDisabled = pointer.isEmergency();
             this.manifestChecksum = pointer.getManifestChecksum() == null ? "" : pointer.getManifestChecksum();
@@ -214,6 +216,7 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
                 addSha(shas, ref);
             }
         }
+        addSha(shas, manifest.getLegacyAliases());
         if (manifest.getShards() != null) {
             for (ShardRefVO ref : manifest.getShards()) {
                 if (ref.getSha256() != null && !ref.getSha256().isBlank()) {
@@ -275,6 +278,15 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
             }
         }
         return result;
+    }
+
+    private Map<String, String> readLegacyAliases(SnapshotManifestVO manifest) {
+        ArtifactRefVO ref = manifest.getLegacyAliases();
+        if (ref == null || ref.getSha256() == null || ref.getSha256().isBlank()) {
+            return Map.of();
+        }
+        Map<String, String> aliases = decodePort.decodeLegacyAliases(readBlobOrThrow(ref.getSha256()));
+        return aliases == null ? Map.of() : aliases;
     }
 
     private byte[] readBlobOrThrow(String sha) {
