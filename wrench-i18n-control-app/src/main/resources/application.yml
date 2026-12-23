@@ -1,0 +1,24 @@
+server:
+  port: 18081
+spring:
+  application:
+    name: wrench-i18n-control
+  jackson:
+    default-property-inclusion: non_null
+
+wrench:
+  i18n:
+    control:
+      internal-token: ${I18N_INTERNAL_TOKEN:}
+      admin-token: ${I18N_ADMIN_TOKEN:}
+      distribution:
+        type: local            # local | s3（MinIO / S3 兼容对象存储，M1 起支持）
+        local-dir: ./data/distribution
+      release:
+        retention-versions: 5
+        retention-days: 7
+        shard:
+          max-keys: 5000
+          max-bytes: 524288
+        materialize-fallback: true
+        require-reviewed: false
