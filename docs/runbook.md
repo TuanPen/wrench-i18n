@@ -4,9 +4,10 @@
 
 | 组件 | 默认端口 | 依赖 | 说明 |
 |---|---|---|---|
-| `wrench-i18n-control-app` | 18081 | MySQL 8；本地目录或 S3 兼容存储（可选） | 在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
+| `wrench-i18n-console-admin` | 8080 | MySQL 8 + Redis（若依底座）；本地目录或 S3 兼容存储（可选） | 控制台 + 在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
 | `wrench-i18n-sidecar-app` | 18080（默认仅 `127.0.0.1`） | 控制面分发接口（仅同步快照时访问） | 数据面：`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、代理入口 `/**` |
-| MySQL（库名 `wrench_i18n`） | 3306 | — | 只被控制面访问 |
+| MySQL（库名 `wrench_i18n_console`，含若依表与国际化表） | 3306 | — | 只被控制台访问；初始化脚本见 `docs/sql/console/` |
+| Redis | 6379 | — | 只被控制台用于登录令牌与缓存 |
 | 分发存储 | — | 本地磁盘 `distribution.local-dir` 或 MinIO/S3 | 只被控制面写入与读取；数据面不直接访问 |
 
 数据面按网关路由接入，至少部署 2 个实例（或进程守护）：数据面挂了会让指向它的路由不可用；控制面挂了只影响改配置。
@@ -18,7 +19,7 @@
 mvn -B package
 
 # 镜像（根目录执行）
-docker build --build-arg APP_MODULE=wrench-i18n-control-app -t wrench-i18n-control:1.0.0 .
+docker build --build-arg APP_MODULE=wrench-i18n-console-admin -t wrench-i18n-control:1.0.0 .
 docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidecar:1.0.0 .
 ```
 
@@ -51,7 +52,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `instance-id` | `local` | 实例标识，用于状态观测与版本收敛 |
 | `data-dir` | `./data/i18n` | 本地缓存目录（`pointer.json`、`manifests/`、`blobs/`） |
 | `internal-token` | 空 | 与控制面 `I18N_INTERNAL_TOKEN` 一致 |
-| `distribution.base-url` | `http://127.0.0.1:18081` | 控制面地址；远程模式指向控制面内网地址/Service |
+| `distribution.base-url` | `http://127.0.0.1:8080` | 控制面地址；远程模式指向控制面内网地址/Service |
 | `distribution.connect-timeout-ms` / `read-timeout-ms` | `200` / `3000` | 分发调用超时 |
 | `poll.enabled` / `poll.interval-ms` / `poll.jitter-ms` | `true` / `10000` / `3000` | 版本轮询 |
 | `body.max-bytes` | `262144` | 转换响应体上限，超过直接透传 |
@@ -111,7 +112,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 ### 5.1 发布 / 回滚 / 应急
 
 ```bash
-B=http://127.0.0.1:18081
+B=http://127.0.0.1:8080
 # 校验与发布
 curl -s -X POST "$B/api/v1/admin/releases/validate"
 curl -s -X POST "$B/api/v1/admin/releases/publish?note=release%20v2" -H "X-Operator: alice"
@@ -132,8 +133,8 @@ curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "X-Operator: ops"
 # 数据面状态（每个实例都看，确认版本收敛）
 curl -s http://127.0.0.1:18080/inner/v1/status
 # 控制面当前指针与发布列表
-curl -s http://127.0.0.1:18081/api/v1/admin/pointer
-curl -s http://127.0.0.1:18081/api/v1/admin/releases
+curl -s http://127.0.0.1:8080/api/v1/admin/pointer
+curl -s http://127.0.0.1:8080/api/v1/admin/releases
 ```
 
 `/inner/v1/status` 字段：`ready`、`version`、`emergencyDisabled`、`defaultLocale`、`manifestChecksum`、`shardCount`、`keyCount`、`ruleCount`、`mappingSetCount`、`loadedShardCount`、`lastRefreshAt`、`lastError`。

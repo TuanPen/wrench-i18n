@@ -373,3 +373,15 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
   - 上游 300KB chunked JSON 超过 `max-body-bytes=262144` 时自动切换为流式透传，完整返回 300072 字节且不改写；
   - 停止 sidecar 后请求 `detail` 仍返回 HTTP 200 原始未翻译 JSON（fail-open）。
 - 已知限制：必须显式配置 `route-patterns` 白名单（空表示全部路由）；压缩响应、非 JSON/文本、`writeAndFlushWith` 流式写出不拦截；网关若在钩子之前压缩/签名/加密响应需调整过滤器顺序；`/inner/v1/transform` 当前未做 token 校验，远程部署需网络隔离或后续增加校验。
+
+
+---
+
+## 19. 控制台整合（2026-12-23）
+
+- 工程合并：原 `D://IdeaProjects//RuoYi-Vue-springboot3` 的 `ruoyi-common/framework/system/admin` 迁入本仓库并改名为 `wrench-i18n-console-common/system/framework/admin`，统一继承本仓库父 POM（Spring Boot 3.5.16）；原 `ruoyi-i18n` 复制模块删除，控制面代码只保留 `wrench-i18n-{types,domain,api,case,infrastructure,trigger}` 一份；原独立启动壳 `wrench-i18n-control-app` 下线。
+- 前端迁移：`docs/web/RuoYi-Vue3-master` 迁到仓库根目录 `wrench-i18n-console-web`（清理为最小壳 + 新增国际化页面）。
+- 扫描隔离：`wrench-i18n-console-admin` 的启动类精确扫描 `com.ruoyi` 与 `vip.changpeng.myi18n` 的控制面包（admin/distribution/exception/catalog/policy/release/infrastructure control/config），不加载 runtime/proxy；`wrench-i18n-sidecar-app` 仍只扫描 runtime 相关包且不依赖 console 模块。
+- 异常与操作人：核心 `trigger.http.common.I18nExceptionHandler`（原 GlobalExceptionHandler 更名，`@Order(HIGHEST_PRECEDENCE)` + basePackages 限本组件控制器）避免与若依同名 Bean 冲突；控制台通过 `ConsoleOperatorFilter` 在缺少 `X-Operator` 时用当前登录用户名补齐。
+- 数据库脚本：`docs/sql/console/{ry_20261117.sql, wrench_i18n_tables.sql, wrench_i18n_console_menu.sql}`；MySQL 默认库 `wrench_i18n_console`，Redis 供若依登录令牌使用。
+- 已知沿用：Java 包名仍为 `com.ruoyi.*`；若依 `LICENSE` 保留在 `docs/console/RuoYi-LICENSE.txt`。
