@@ -1,0 +1,155 @@
+# wrench-i18n 运维手册（Runbook）
+
+## 1. 组成与端口
+
+| 组件 | 默认端口 | 依赖 | 说明 |
+|---|---|---|---|
+| `wrench-i18n-control-app` | 18081 | MySQL 8；本地目录或 S3 兼容存储（可选） | 在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
+| `wrench-i18n-sidecar-app` | 18080（默认仅 `127.0.0.1`） | 控制面分发接口（仅同步快照时访问） | 数据面：`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、代理入口 `/**` |
+| MySQL（库名 `wrench_i18n`） | 3306 | — | 只被控制面访问 |
+| 分发存储 | — | 本地磁盘 `distribution.local-dir` 或 MinIO/S3 | 只被控制面写入与读取；数据面不直接访问 |
+
+数据面按网关路由接入，至少部署 2 个实例（或进程守护）：数据面挂了会让指向它的路由不可用；控制面挂了只影响改配置。
+
+## 2. 构建与镜像
+
+```bash
+# 本机打包
+mvn -B package
+
+# 镜像（根目录执行）
+docker build --build-arg APP_MODULE=wrench-i18n-control-app -t wrench-i18n-control:1.0.0 .
+docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidecar:1.0.0 .
+```
+
+镜像内 jar 为 `/app/app.jar`，可用 `JAVA_OPTS` 调整堆；数据面本地缓存目录需挂载持久卷（默认 `./data/i18n`）。
+
+## 3. 关键配置
+
+### 3.1 控制面（环境变量或 `--wrench.i18n.control.*`）
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_USER` / `MYSQL_PASSWORD` | `127.0.0.1` / `3306` / `root` / `root` | 控制面数据源（库名固定 `wrench_i18n`） |
+| `I18N_INTERNAL_TOKEN` | 空 | 分发接口 `X-Internal-Token` 校验；生产必须设置 |
+| `I18N_ADMIN_TOKEN` | 空 | 预留管理令牌配置（当前管理接口未强制校验，需在网关/内网限制来源） |
+| `wrench.i18n.control.distribution.type` | `local` | `local` 或 `s3` |
+| `wrench.i18n.control.distribution.local-dir` | `./data/distribution` | `local` 模式产物目录（需持久化/备份） |
+| `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` / `MINIO_REGION` | `http://127.0.0.1:9000` 等 | `s3` 模式使用 |
+| `wrench.i18n.control.release.default-locale` | `zh-CN` | 默认语言 |
+| `wrench.i18n.control.release.materialize-fallback` | `true` | 构建时把回退译文物化进分片 |
+| `wrench.i18n.control.release.require-reviewed` | `false` | 是否要求译文必须 REVIEWED 才能发布 |
+| `wrench.i18n.control.release.max-shard-keys` / `max-shard-bytes` | `5000` / `524288` | 分片上限 |
+| `wrench.i18n.control.release.retention-versions` | `5` | 数据面本地保留版本数 |
+
+### 3.2 数据面（`wrench.i18n.sidecar.*`）
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `server.address` | `127.0.0.1` | 同机部署保持回环；远程多实例改 `0.0.0.0` |
+| `server.port` | `18080` | 数据面端口（同机需与网关不同端口） |
+| `instance-id` | `local` | 实例标识，用于状态观测与版本收敛 |
+| `data-dir` | `./data/i18n` | 本地缓存目录（`pointer.json`、`manifests/`、`blobs/`） |
+| `internal-token` | 空 | 与控制面 `I18N_INTERNAL_TOKEN` 一致 |
+| `distribution.base-url` | `http://127.0.0.1:18081` | 控制面地址；远程模式指向控制面内网地址/Service |
+| `distribution.connect-timeout-ms` / `read-timeout-ms` | `200` / `3000` | 分发调用超时 |
+| `poll.enabled` / `poll.interval-ms` / `poll.jitter-ms` | `true` / `10000` / `3000` | 版本轮询 |
+| `body.max-bytes` | `262144` | 转换响应体上限，超过直接透传 |
+| `index.memory-budget-mb` | `512` | 分片内存缓存预算，超出 LRU 淘汰 |
+| `index.retention-versions` | `5` | 本地保留快照版本数 |
+| `transform.default-locale` | `zh-CN` | 无快照/无法协商时的兜底语言 |
+| `proxy.enabled` | `true` | 是否开启代理入口 |
+| `proxy.connect-timeout-ms` / `read-timeout-ms` | `1000` / `5000` | 上游连接/读取超时 |
+| `proxy.max-request-bytes` | `1048576` | 转发请求体上限，超过返回 413 |
+| `proxy.routes[]` | 空 | `id` / `match-prefix` / `upstream` / `default-locale` |
+
+## 4. 首次部署顺序
+
+1. 创建 MySQL 库并执行 `docs/sql/schema.sql`。
+2. 启动控制面，确认 `GET /api/v1/admin/pointer` 返回正常。
+3. 配置命名空间、语言、词条、规则、映射集；需要迁移旧数据时执行 `docs/migration/import_legacy_i18n.sql`。
+4. `POST /api/v1/admin/releases/validate` 通过后 `POST /api/v1/admin/releases/publish`。
+5. 启动数据面，检查 `GET /inner/v1/status`：`ready=true` 且 `version` 为刚发布的版本。
+6. 网关把目标路由指向数据面（同机 `127.0.0.1:18080`，远程多实例用内网 Service/地址列表）；数据面 `proxy.routes` 配好路径前缀到原上游。
+7. 先接一条低风险路由验证：命中翻译、未命中透传、404/502/504、`X-I18n-Applied` 防二次翻译。
+
+## 5. 日常操作
+
+### 5.1 发布 / 回滚 / 应急
+
+```bash
+B=http://127.0.0.1:18081
+# 校验与发布
+curl -s -X POST "$B/api/v1/admin/releases/validate"
+curl -s -X POST "$B/api/v1/admin/releases/publish?note=release%20v2" -H "X-Operator: alice"
+# 回滚到指定 READY 版本
+curl -s -X POST "$B/api/v1/admin/releases/1/rollback" -H "X-Operator: alice"
+# 应急总闸：数据面下一轮轮询后全部跳过转换（直接透传），不依赖新发布
+curl -s -X POST "$B/api/v1/admin/pointer/emergency-disable" -H "X-Operator: ops"
+curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "X-Operator: ops"
+```
+
+- 发布成功即写新 manifest/分片并原子切换指针；数据面在 `poll.interval-ms + poll.jitter-ms` 内自动切换，请求内固定一个版本，不会半新半旧。
+- 回滚只改指针，旧版本产物与数据面本地缓存仍保留；目标回滚时间约一个轮询周期（建议 SLA ≤ 15s）。
+- 应急总闸生效延迟同轮询周期；需要立即生效可重启数据面（会先读本地缓存）。
+
+### 5.2 观测
+
+```bash
+# 数据面状态（每个实例都看，确认版本收敛）
+curl -s http://127.0.0.1:18080/inner/v1/status
+# 控制面当前指针与发布列表
+curl -s http://127.0.0.1:18081/api/v1/admin/pointer
+curl -s http://127.0.0.1:18081/api/v1/admin/releases
+```
+
+`/inner/v1/status` 字段：`ready`、`version`、`emergencyDisabled`、`defaultLocale`、`manifestChecksum`、`shardCount`、`keyCount`、`ruleCount`、`mappingSetCount`、`loadedShardCount`、`lastRefreshAt`、`lastError`。
+
+## 6. 监控与告警建议
+
+当前未内置指标端点，采用「状态接口轮询 + 日志关键字 + 网关/上游指标」组合；建议采集周期 10–15s。
+
+| 告警 | 判定 | 级别 | 处置 |
+|---|---|---|---|
+| 数据面未就绪 | `/inner/v1/status` 连续 2 次 `ready=false` | P1 | 查 `lastError`、控制面/网络/凭据；必要时网关先把路由切回原上游 |
+| 快照同步持续失败 | `lastError` 非空持续 > 1 分钟 | P2 | 查控制面存活、分发存储、token；数据面仍用旧版本服务 |
+| 实例版本不一致 | 同组实例 `version` 差异持续 > 60s | P2 | 检查轮询是否被阻塞、控制面是否可达；必要时重启落后实例 |
+| 应急总闸开启 | `emergencyDisabled=true` | P2 | 确认是否为计划操作；确认后关闭 |
+| 加载分片超预算 | `loadedShardCount` 持续增长或接近内存上限 | P3 | 调整 `index.memory-budget-mb` 或扩容；观察 GC |
+| 控制面不可用 | `/api/v1/admin/pointer` 探活失败 | P2 | 不影响线上翻译；尽快恢复以继续改配置 |
+| 代理上游错误率 | 502/504 占代理请求比例 > 1%（5 分钟） | P1 | 查上游存活/超时配置/连接池；必要时回切网关路由 |
+| 代理 404 异常升高 | 404 占比突增 | P2 | 检查 `proxy.routes` 与网关路由目标是否一致 |
+| 代理 413 | 413 持续出现 | P3 | 检查是否有大请求体误入代理；按需调整上限或排除路由 |
+| 转换跳过/降级 | 日志 `proxy transform failed` 或 `snapshot refresh failed` 增多 | P3 | 查规则、模板、异常堆栈 |
+| 磁盘/存储 | `data-dir` 或分发目录剩余空间 < 20% | P2 | 清理旧缓存/扩容；确认清理任务正常 |
+| 证书/凭据 | 明文凭据扫描命中或临期 | P1 | 立即轮换并排查泄露面 |
+
+日志关键字：`snapshot refresh failed`、`proxy transform failed`、`unexpected error`、`APPLICATION FAILED`。日志不记录译文与响应体，排障需要响应样本时请在测试环境复现。
+
+## 7. 故障处理
+
+| 现象 | 排查 | 处置 |
+|---|---|---|
+| 响应未翻译 | 看响应头 `X-I18n-Changed/X-I18n-Verdict/X-I18n-Applied`；检查 `/status` 是否 ready、`emergencyDisabled`；检查规则 `routePatterns/contentTypes/namespaces`；确认响应为 JSON/text、`Content-Encoding=identity`、≤ `body.max-bytes`；确认请求未带 `X-I18n: off`、上游未带 `X-I18n-Applied` | 修正配置后发布；应急时先关总闸或回切路由 |
+| 数据面 502/503（网关看到） | 实例是否存活、端口/路由是否指向正确、是否 OOM | 重启实例（自动从本地缓存恢复）；网关临时回切原上游 |
+| 代理 502/504 | 上游地址/端口、`proxy.connect-timeout-ms/read-timeout-ms`、上游负载 | 修正配置或调整超时；上游故障按业务预案处理 |
+| 代理 404 | `proxy.routes` 的 `match-prefix` 与请求路径是否匹配；`proxy.enabled` 是否为 true | 修正路由配置并重启数据面（代理配置静态加载） |
+| 控制面发布失败 | 看返回错误码/详情（校验失败、CAS 冲突、产物写入失败） | 修正数据或并发发布冲突后重试；产物存储写权限/容量 |
+| 本地缓存损坏 | 日志/状态报解析或校验失败 | 停实例 → 备份后清空 `data-dir` → 启动重新同步；或保留 `pointer.json` 仅删损坏版本 |
+| 分发产物丢失 | 控制面分发 404 | 从 MySQL 数据重新执行一次发布生成新版本（内容一致，版本号递增） |
+| 内存持续升高 | `loadedShardCount`、JVM 指标 | 调小 `index.memory-budget-mb`；检查响应体上限；扩容实例 |
+
+## 8. 备份与恢复
+
+- **必须备份**：MySQL `wrench_i18n`（配置与发布元数据）；`local-dir` 产物目录（或 S3 bucket）。产物也可通过重新发布重建，但会生成新版本号。
+- **可不备份**：数据面 `data-dir`（本地缓存，可从控制面重新拉取）。
+- 恢复顺序：MySQL → 产物目录（或重新发布）→ 启动控制面 → 启动数据面 → 检查 `/status` 版本与 `ready`。
+- 发布前建议在测试环境执行 `validate`；生产避免高并发发布（指针 CAS 冲突会失败，不会破坏当前生效版本）。
+
+## 9. 安全清单
+
+- `I18N_INTERNAL_TOKEN` 必须随机且仅控制面/数据面知晓；不要提交到仓库。
+- 数据面默认监听回环；远程模式需用内网/安全组限制仅网关可达，不要暴露公网。
+- 管理接口（`/api/v1/admin/**`）当前未强制鉴权：生产须放在内网或由网关做鉴权/白名单，并保留操作人 `X-Operator` 审计。
+- 分发接口 `GET /inner/v1/distribution/**` 已校验 `X-Internal-Token`；控制面端口不要直接暴露公网。
+- 旧系统明文数据库/Redis 凭据必须轮换，详见 `docs/migration/decommission-checklist.md`。

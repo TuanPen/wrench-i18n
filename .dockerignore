@@ -1,0 +1,9 @@
+target/
+*/target/
+.idea/
+.vscode/
+.git/
+data/
+logs/
+*.log
+.tmp-*
