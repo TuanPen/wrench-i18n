@@ -1,0 +1,34 @@
+package vip.changpeng.myi18n.trigger.http;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import vip.changpeng.myi18n.types.common.Response;
+import vip.changpeng.myi18n.types.enums.ResponseCode;
+import vip.changpeng.myi18n.types.exception.AppException;
+
+@Slf4j
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(AppException.class)
+    public Response<Void> handleAppException(AppException e) {
+        return Response.fail(e.getCode(), e.getMessage());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public Response<Void> handleValidation(MethodArgumentNotValidException e) {
+        FieldError fieldError = e.getBindingResult().getFieldError();
+        String detail = fieldError == null ? "invalid parameter"
+                : fieldError.getField() + " " + fieldError.getDefaultMessage();
+        return Response.fail(ResponseCode.ILLEGAL_PARAMETER.getCode(), detail);
+    }
+
+    @ExceptionHandler(Exception.class)
+    public Response<Void> handleException(Exception e) {
+        log.error("unexpected error", e);
+        return Response.fail(ResponseCode.SYSTEM_ERROR);
+    }
+}
