@@ -12,11 +12,18 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ActivePointerPO {
+    /** 作用域，默认 default */
     private String scope;
+    /** 当前生效版本，0 表示尚无可用快照 */
     private Long activeVersion;
+    /** 上一个生效版本，用于回滚 */
     private Long previousVersion;
+    /** 应急总闸：1=数据面全部跳过转换 */
     private Integer emergencyDisabled;
+    /** 乐观锁版本号 */
     private Integer rowVersion;
+    /** 最后修改人 */
     private String updatedBy;
+    /** 更新时间 */
     private LocalDateTime updateTime;
 }
