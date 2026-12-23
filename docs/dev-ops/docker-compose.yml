@@ -2,7 +2,6 @@
 # 完整控制台环境（MySQL + Redis 与全部初始化脚本）见独立控制台项目的 docker-compose.yml。
 # MinIO 仅在分发存储 distribution.type=s3 时需要；起步用 local 目录可以只起 mysql：
 #   docker compose up -d mysql
-version: "3.8"
 
 services:
   mysql:
