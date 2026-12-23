@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.2.12 · Maven 多模块
-- 当前进度：**M0 骨架与契约完成**（`mvn test` 通过）；M1 控制面 / M2 数据面 / M3 代理接入进行中
+- 当前进度：**M0 骨架与契约、M1 控制面已完成**（`mvn package` 通过，34 个单测通过；控制面已对 MySQL local/s3 分发完成冒烟）；M2 数据面 / M3 代理壳进行中
 
 ## 设计决策
 
@@ -47,12 +47,32 @@ mvn -DskipTests package
 # 3) 本地依赖（MySQL 8；MinIO 仅 distribution.type=s3 时需要）
 cd docs/dev-ops && docker compose up -d mysql
 
-# 4) 启动控制面（M1 起需要数据源，当前仅骨架）
-java -jar wrench-i18n-control-app/target/wrench-i18n-control-app-1.0.0-SNAPSHOT.jar
+# 4) 初始化数据库（compose 已自动挂载；手工执行：docker exec -i <mysql容器> mysql -uroot -proot < docs/sql/schema.sql）
+MYSQL_PORT=3306 MYSQL_USER=root MYSQL_PASSWORD=root \
+  java -jar wrench-i18n-control-app/target/wrench-i18n-control-app-1.0.0-SNAPSHOT.jar
 
-# 5) 启动数据面（默认 127.0.0.1:18080，远程模式改 server.address=0.0.0.0）
+# 5) 启动数据面（M2 实现运行逻辑；当前为骨架，默认 127.0.0.1:18080）
 java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar
 ```
+
+## M1 控制面 API（`/api/v1/admin`，统一返回 `Response<T>`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/PUT | `/namespaces` | 命名空间列表/保存 |
+| GET/PUT | `/locales` | 语言注册列表/保存（校验别名互斥、回退存在且无环） |
+| GET/POST | `/keys`、`/keys/{id}` | 词条列表/详情/新建更新（校验格式、ICU 语法、占位符签名一致、长度） |
+| PUT | `/keys/{id}/translations/{locale}` | 单条译文保存（值/格式未变保留原审校状态） |
+| POST | `/keys/{id}/translations/{locale}/review`、`/keys/{id}/deprecate` | 审校 / 废弃 |
+| GET/PUT | `/rules` | 规则集读取 / 整表保存（顺序即优先级，遮蔽冲突拦截） |
+| GET/PUT/DELETE | `/mapping-sets` | 映射集（精确值，重复冲突拦截） |
+| POST | `/releases/validate`、`/releases/publish`、`/releases/{version}/rollback` | 校验 / 发布 / 回滚（指针 CAS） |
+| GET | `/releases`、`/releases/{version}`、`/pointer`、`/audits` | 版本、指针、审计查询 |
+| POST | `/pointer/emergency-disable`、`/pointer/emergency-enable` | 应急总闸 |
+
+操作人通过请求头 `X-Operator` 传入（默认 `admin`）。数据面分发接口：`GET /inner/v1/distribution/{pointer|manifests/{version}|blobs/{sha256}}`（`X-Internal-Token`，与 `I18N_INTERNAL_TOKEN` 对应）。
+
+**分发存储切换**：默认 `wrench.i18n.control.distribution.type=local`（写 `local-dir` 目录）；设为 `s3` 时使用 MinIO / S3 兼容存储（`distribution.s3.*`，环境变量 `MINIO_ENDPOINT/MINIO_ACCESS_KEY/MINIO_SECRET_KEY/MINIO_BUCKET/MINIO_REGION`），分发接口从对象存储读取并转发，数据面无需感知。
 
 ## 数据面端口与路径
 

@@ -2,7 +2,7 @@
 
 > 代码根：`D:\IdeaProjects\wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
 > 规范：`xfg-ddd-skills`（Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包）
-> 状态：**M0 骨架与契约已完成并通过构建**；M1 控制面 / M2 数据面 / M3 代理接入待编码（见第 12 节）
+> 状态：**M0 骨架与契约、M1 控制面已完成**（`mvn package` 通过，34 个单测；控制面已对 MySQL 与 local/S3(MinIO) 分发完成冒烟）；M2 数据面 / M3 代理壳待编码（见第 12 节）
 
 ---
 
@@ -182,7 +182,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 - **`distribution.type=local`**（默认）：产物写 `local-dir` 目录，`DistributionController` 直接读文件流式返回。
 - **`distribution.type=s3`**（开源对象存储 MinIO 等 S3 兼容）：`SnapshotArtifactGatewayService` 以 S3 API 写入同结构的 key；`DistributionController` 从 S3 取流回给数据面（数据面只需 `base-url` + `X-Internal-Token`，不持有存储凭据）。若对象存储已做内网直出，也可把 `base-url` 直接指向它。
-- 内容寻址：发布只写新 `sha256`；数据面升级只拉本地没有的 blob；旧版本保留 `retention-versions`（默认 5）且 ≥ 7 天。
+- 内容寻址：`sha256` 使用 64 位十六进制（无 `sha256:` 前缀）；`blobs/{sha256}` 内容为 gzip 压缩的 JSON，分发响应 `Content-Type: application/gzip` + `X-Checksum: sha256:<hex>`，不设 `Content-Encoding`（由消费方解压）；发布只写新 `sha256`；旧版本保留 `retention-versions`（默认 5）且 ≥ 7 天。
 - 应急总闸：`i18n_active_pointer.emergency_disabled=1`，数据面下一轮轮询后全部 `SKIP`（不翻不改），不依赖发布新版本。
 - 分发接口：`GET /inner/v1/distribution/pointer|manifests/{version}|blobs/{sha256}`，需 `X-Internal-Token`（`I18N_INTERNAL_TOKEN` 环境变量注入）。
 
@@ -227,8 +227,8 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 | 里程碑 | 状态 | 内容 / 退出标准 |
 |---|---|---|
-| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`（含 25 个单测全部通过）、两个启动壳可编译、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO） |
-| **M1 控制面闭环** | ⏳ 下一步 | catalog/policy/release 聚合与服务、MyBatis DAO/PO/XML、管理 API、门禁链、流式快照构建、分发接口（local + s3）、最小控制台；退出：API 建词条 → 发布 → 分发接口可下载 → 回滚/应急演练通过 |
+| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`（现共 34 个单测全部通过）、两个启动壳、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO） |
+| **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 7 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
 | **M2 数据面闭环** | 待做 | runtime 全部服务与 6 段责任链、快照同步/本地缓存/编译/LRU、`/inner/v1/transform`、`/status`；黄金样例与压测 |
 | **M3 代理接入** | 待做 | `ProxyController`（转发 + 回程转换 + 流式/超限透传）、路由配置、端到端联调（命中/未命中/上游不可用/数据面不可用） |
 | **M4 迁移与收尾** | 待做 | 旧表导入脚本、兼容方言、旧服务下线、监控告警、Dockerfile、runbook |
