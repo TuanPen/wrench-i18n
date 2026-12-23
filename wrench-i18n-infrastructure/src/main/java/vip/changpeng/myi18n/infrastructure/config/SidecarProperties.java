@@ -23,6 +23,7 @@ public class SidecarProperties {
     private Body body = new Body();
     private Index index = new Index();
     private Transform transform = new Transform();
+    private Proxy proxy = new Proxy();
 
     @Data
     public static class Distribution {
@@ -57,5 +58,22 @@ public class SidecarProperties {
     public static class Transform {
         private Integer jobTimeoutMs = 30;
         private Integer workerThreads = 0;
+    }
+
+    @Data
+    public static class Proxy {
+        private Boolean enabled = true;
+        private Integer connectTimeoutMs = 1000;
+        private Integer readTimeoutMs = 5000;
+        private Integer maxRequestBytes = 1_048_576;
+        private List<Route> routes = new ArrayList<>();
+    }
+
+    @Data
+    public static class Route {
+        private String id;
+        private String matchPrefix;
+        private String upstream;
+        private String defaultLocale;
     }
 }
