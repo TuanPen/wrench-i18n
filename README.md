@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.2.12 · Maven 多模块
-- 当前进度：**M0 骨架与契约、M1 控制面已完成**（`mvn package` 通过，34 个单测通过；控制面已对 MySQL local/s3 分发完成冒烟）；M2 数据面 / M3 代理壳进行中
+- 当前进度：**M0 骨架与契约、M1 控制面、M2 数据面已完成**（`mvn package` 通过，53 个单测通过；控制面已完成 MySQL local/s3 冒烟，数据面已完成在线配置热更新/回滚/应急/降级/离线缓存冒烟）；M3 代理壳进行中
 
 ## 设计决策
 
@@ -38,7 +38,7 @@ wrench-i18n/
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 25 个用例：LocaleTagVO 5 个 + MessageTemplateVO 20 个）
+# 1) 编译并运行单测（当前 53 个：共享内核 25 + 领域门禁/规则/快照 9 + runtime 19）
 mvn test
 
 # 2) 打包两个启动壳
@@ -51,9 +51,20 @@ cd docs/dev-ops && docker compose up -d mysql
 MYSQL_PORT=3306 MYSQL_USER=root MYSQL_PASSWORD=root \
   java -jar wrench-i18n-control-app/target/wrench-i18n-control-app-1.0.0-SNAPSHOT.jar
 
-# 5) 启动数据面（M2 实现运行逻辑；当前为骨架，默认 127.0.0.1:18080）
-java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar
+# 5) 启动数据面（默认 127.0.0.1:18080，首次启动即从控制面拉取快照；远程多实例改 server.address=0.0.0.0）
+java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar \
+  --wrench.i18n.sidecar.internal-token=smoke-token \
+  --wrench.i18n.sidecar.distribution.base-url=http://127.0.0.1:18081
+
+# 6) 查看数据面状态（ready/version/应急总闸/已加载分片）
+curl -s http://127.0.0.1:18080/inner/v1/status
 ```
+
+**数据面行为要点**
+
+- 快照按指针同步：启动先读本地缓存（`data-dir/{pointer.json,manifests,blobs}`），可离线启动；轮询周期 10s + 随机抖动，只补拉本地缺失的 blob，校验 sha256 后整本原子替换。
+- 分片按 `(namespace, locale, bucket)` 惰性加载并受 `index.memory-budget-mb` LRU 限制；升级/回滚/应急总闸在下一次轮询自动生效，无需重启。
+- 转换失败一律原样透传：未就绪返回 `degraded`，不可翻译/已带 `X-I18n-Applied`/请求 `X-I18n: off`/超限/压缩/非 JSON 返回 `skip`，无标记且无字段规则返回 `miss`；命中返回 `hit` + 新 body + 头改写说明。
 
 ## M1 控制面 API（`/api/v1/admin`，统一返回 `Response<T>`）
 

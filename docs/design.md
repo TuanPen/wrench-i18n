@@ -2,7 +2,7 @@
 
 > 代码根：`D:\IdeaProjects\wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
 > 规范：`xfg-ddd-skills`（Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包）
-> 状态：**M0 骨架与契约、M1 控制面已完成**（`mvn package` 通过，34 个单测；控制面已对 MySQL 与 local/S3(MinIO) 分发完成冒烟）；M2 数据面 / M3 代理壳待编码（见第 12 节）
+> 状态：**M0 骨架与契约、M1 控制面、M2 数据面已完成**（`mvn package` 通过，53 个单测；控制面完成 MySQL 与 local/S3(MinIO) 分发冒烟，数据面完成热更新/回滚/应急/降级/离线缓存冒烟）；M3 代理壳待编码（见第 12 节）
 
 ---
 
@@ -229,7 +229,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 |---|---|---|
 | **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`（现共 34 个单测全部通过）、两个启动壳、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO） |
 | **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 7 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
-| **M2 数据面闭环** | 待做 | runtime 全部服务与 6 段责任链、快照同步/本地缓存/编译/LRU、`/inner/v1/transform`、`/status`；黄金样例与压测 |
+| **M2 数据面闭环** | ✅ 已完成 | runtime 模型与服务（语言协商/规则判定/标记方言/字段映射/格式/6 段过滤器）、快照同步与本地磁盘缓存、分片惰性加载与 LRU、`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、轮询任务。冒烟：en-US/zh-CN 复数渲染、枚举映射、日期格式化、无标记 miss、未命中/关闭/已翻/压缩 skip、在线发布新版本自动切、应急总闸、回滚旧版、离线缓存启动、无快照 degraded 透传 |
 | **M3 代理接入** | 待做 | `ProxyController`（转发 + 回程转换 + 流式/超限透传）、路由配置、端到端联调（命中/未命中/上游不可用/数据面不可用） |
 | **M4 迁移与收尾** | 待做 | 旧表导入脚本、兼容方言、旧服务下线、监控告警、Dockerfile、runbook |
 
@@ -250,3 +250,39 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - 注释简单能看懂即可：只写约束、不变量、契约要点或"为什么"，不复述代码；中文短句；不写 AI 相关字样。
 - 提交按主题分批：骨架 / 类型与协议 / 共享内核 / 启动壳 / 文档 / 每个功能增量各为一个提交。
 - 模块内命名、包结构与依赖方向见第 3、4 节；禁止 `persistent` 包；ADR 例外只允许第 4 节两处。
+
+---
+
+## 15. M2 数据面实现说明
+
+**代码落点**
+
+- `domain.runtime.model.{valobj,entity,aggregate}`：`CompiledSnapshotAggregate`（不可变版本元数据 + 分片 LRU）、`TransformCommandEntity`、`TransformSessionEntity`，以及标记/语言/映射/格式/结果值对象。
+- `domain.runtime.adapter.{port,repository}`：`IBodyCodecPort`、`ISnapshotDistributionPort`、`ISnapshotDecodePort`、`IShardLoaderPort`、`ISnapshotCacheRepository`。
+- `domain.runtime.service`：`transform`（编排）、`locale`（协商）、`rule`（规则判定）、`marker`（`$i18n{}` 方言）、`format`（date/time/number）、`snapshot`（同步/编译）、`filter`（`AdmissionFilter` → `MarkerScanFilter` → `RenderFilter` → `MappingFilter` → `FormatFilter` → `RewriteFilter`）。
+- `infrastructure` 下新增 `adapter.port.runtime`（`BodyCodecPort`、`SnapshotDecodePort`、`SnapshotDistributionPort`）、`adapter.repository.runtime`（`SnapshotCacheRepository`）、`gateway.runtime`（HTTP 拉取）、`config/SidecarProperties`；全部位于 `.runtime` 子包，sidecar 只扫描这些子包，不加载控制面 DAO/分发 Bean。
+- `trigger.http.inner.InnerTransformController`、`trigger.job.SnapshotPollJob`；`cases.runtime` 提供 `ITransformCase`/`ISnapshotCase`。
+
+**快照格式补充（向后兼容）**
+
+- manifest 新增两个可选字段（旧 manifest 缺失时按默认处理）：
+  - `namespaceMissingPolicies`：`namespace → DEFAULT_LOCALE|EMPTY|READABLE_KEY`
+  - `embeddedMarkerNamespaces`：`namespace → true|false`（是否允许字符串内嵌标记）
+- 分片内统一保存模板原文：`PLAIN` 已在构建期转义 `{`/`}`/`\`，运行时统一按 `MessageTemplateVO` 惰性解析；解析失败降级为可读 key 并计入 missing。
+
+**转换管线细节**
+
+- 语言协商顺序：`explicit`（query locale/lang 或 `X-I18n-Locale`）→ 用户偏好 → cookie（locale/lang）→ `Accept-Language`（按 q 降序）→ 旧 `language` 头 → 路由默认 → 全局默认；兼容 `CN→zh-CN`、`US→en-US`、`GB→en-GB` 等别名，回退链只包含匹配到的注册语言与默认语言。
+- 准入跳过：快照为空 `degraded`；应急总闸/请求 `X-I18n: off`/已带 `X-I18n-Applied`/body 为空/超 `body.max-bytes`/`Content-Encoding` 非 identity/非 JSON、非 text/plain/无命中规则 → `skip`。
+- 标记扫描阶段先字节扫描；无标记且规则无字段映射/格式化 → `miss`，不进入 body 解析。
+- 渲染阶段只遍历一次 JSON：每个字符串值按「标记渲染 → 字段映射 → 字段格式化」处理；`BodyCodecPort` 以 token 级写回，原始数字字面量（`1.0`、大整数）、`null`、字段顺序保持不变；未命中时返回原字节。
+- 整值标记默认允许；内嵌标记仅对 `embeddedMarkerEnabled=true` 的命名空间生效；`$$i18n{` 还原为字面 `$i18n{`。
+- 缺词按策略处理（`EMPTY` 为空串，`READABLE_KEY`/`DEFAULT_LOCALE` 最后兜底为可读 key，不输出原始 `$i18n{...}`）；模板渲染异常按缺词降级并计 `missingCount`。
+- 命中后 `HeaderDelta`：设 `Content-Language`、`X-I18n-Applied: {version}`、`X-I18n-Status: hit`；追加 `Vary: Accept-Language, X-Locale`；移除 `ETag`、`Content-MD5`。`/inner/v1/transform` 以 URL 编码 JSON 放入 `X-I18n-Delta`。
+
+**本地缓存与同步**
+
+- 目录：`data-dir/pointer.json`、`data-dir/manifests/{version}.json`、`data-dir/blobs/{sha256}`（blob 保持 gzip 原样）。写入先临时文件再原子移动。
+- 启动先从本地缓存恢复当前版本，再尝试拉指针；控制面不可达时保留缓存版本继续服务，状态中记录 `lastError`。
+- 同步顺序：指针 → 校验 manifest sha256 → 补拉缺失 blob 并校验 → 写 manifest → 从缓存解码规则/映射 → 构建聚合（分片不预载）→ 原子替换 `current` → 写本地指针 → 按 `retention-versions` 清理旧 manifest 与无引用 blob。
+- 运行期缺分片只从本地磁盘复载，磁盘缺失时才同步拉一次；分片缓存为按访问顺序的 LRU，超出内存预算淘汰最久未用分片。
