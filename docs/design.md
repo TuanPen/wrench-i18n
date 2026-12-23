@@ -2,7 +2,7 @@
 
 > 代码根：`D:\IdeaProjects\wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
 > 规范：`xfg-ddd-skills`（Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包）
-> 状态：**M0 骨架与契约、M1 控制面、M2 数据面已完成**（`mvn package` 通过，53 个单测；控制面完成 MySQL 与 local/S3(MinIO) 分发冒烟，数据面完成热更新/回滚/应急/降级/离线缓存冒烟）；M3 代理壳待编码（见第 12 节）
+> 状态：**M0 骨架与契约、M1 控制面、M2 数据面、M3 代理壳已完成**（`mvn package` 通过，55 个单测；控制面完成 MySQL 与 local/S3(MinIO) 分发冒烟，数据面完成热更新/回滚/应急/降级/离线缓存冒烟，代理壳完成转发/回程翻译/透传/错误码冒烟）；M4 迁移收尾待做（见第 12 节）
 
 ---
 
@@ -230,7 +230,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 | **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`（现共 34 个单测全部通过）、两个启动壳、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO） |
 | **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 7 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
 | **M2 数据面闭环** | ✅ 已完成 | runtime 模型与服务（语言协商/规则判定/标记方言/字段映射/格式/6 段过滤器）、快照同步与本地磁盘缓存、分片惰性加载与 LRU、`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、轮询任务。冒烟：en-US/zh-CN 复数渲染、枚举映射、日期格式化、无标记 miss、未命中/关闭/已翻/压缩 skip、在线发布新版本自动切、应急总闸、回滚旧版、离线缓存启动、无快照 degraded 透传 |
-| **M3 代理接入** | 待做 | `ProxyController`（转发 + 回程转换 + 流式/超限透传）、路由配置、端到端联调（命中/未命中/上游不可用/数据面不可用） |
+| **M3 代理接入** | ✅ 已完成 | 代理路由配置与最长前缀匹配、`ProxyController` 转发 + 回程转换 + 流式/超限透传、错误码 404/413/502/504、控制面/数据面扫描隔离。冒烟：en-US/zh-CN 命中、POST 请求体与头过滤、超限/HTML/SSE/gzip/已翻/关闭透传、404/502/504、上游 500 透传 |
 | **M4 迁移与收尾** | 待做 | 旧表导入脚本、兼容方言、旧服务下线、监控告警、Dockerfile、runbook |
 
 ---
@@ -286,3 +286,51 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - 启动先从本地缓存恢复当前版本，再尝试拉指针；控制面不可达时保留缓存版本继续服务，状态中记录 `lastError`。
 - 同步顺序：指针 → 校验 manifest sha256 → 补拉缺失 blob 并校验 → 写 manifest → 从缓存解码规则/映射 → 构建聚合（分片不预载）→ 原子替换 `current` → 写本地指针 → 按 `retention-versions` 清理旧 manifest 与无引用 blob。
 - 运行期缺分片只从本地磁盘复载，磁盘缺失时才同步拉一次；分片缓存为按访问顺序的 LRU，超出内存预算淘汰最久未用分片。
+
+---
+
+## 16. M3 代理壳实现说明
+
+**配置与路由**
+
+- `SidecarProperties.Proxy`：`enabled`（默认 true）、`connect-timeout-ms`、`read-timeout-ms`、`max-request-bytes`（默认 1MB）、`routes[]`（`id`、`match-prefix`、`upstream`、`default-locale`）。
+- `domain.runtime` 增加 `ProxyRouteVO`/`ProxySettingsVO` 与 `IProxyConfigPort`；`infrastructure` 的 `ProxyConfigPort` 做绑定；`cases.runtime.ProxyRouteCaseImpl` 按最长前缀匹配（前缀缺前导 `/` 自动补齐）；`ProxyController` 只依赖用例与 API DTO。
+- `/inner/**` 与 `/error` 不走代理；其它路径未命中路由返回 `404 {"code":404,"message":"..."}`。
+
+**转发规则**
+
+- 目标地址 = `upstream`（去掉末尾 `/`）+ 原始 `requestURI` + `?query`，不改写路径。
+- 请求头：复制除 hop-by-hop（`Connection/Keep-Alive/TE/Trailer/Transfer-Encoding/Upgrade/Proxy-*`）、`Host`、`Content-Length`、`Accept-Encoding`、`Expect`、`X-I18n*`、`X-Internal-Token` 以外的请求头；重新生成 `X-Forwarded-For`、`X-Forwarded-Proto`。剥离 `Accept-Encoding` 是为了让上游返回明文 JSON 便于转换（代理当前不做压缩）。
+- 请求体：`max-request-bytes`（默认 1MB）一次性读取后转发；超过返回 `413`；GET/HEAD 不带 body。
+- 上游连接/读取分别用 `connect-timeout-ms`/`read-timeout-ms`；连接失败返回 `502`、超时返回 `504`；不自动重试；重定向不跟随，3xx 原样返回。
+
+**响应处理决策**
+
+| 条件 | 处理 |
+|---|---|
+| `Content-Type` 非 JSON/`+json`/`text/plain` | 直接流式透传 |
+| `Content-Encoding` 非空且非 `identity` | 直接流式透传（不解压） |
+| 上游已带 `X-I18n-Applied` 或客户端 `X-I18n: off` | 直接流式透传 |
+| `Content-Length` 已知且 > `body.max-bytes` | 直接流式透传 |
+| 以上均满足 | 从上游最多读 `body.max-bytes + 1` 字节；未超限则缓冲并调用 `ITransformCase.transform`；超限则先写已读部分再流式转发剩余 |
+
+- 转换命中：复制上游响应头（剔除 hop-by-hop、`Content-Length`、`ETag`、`Content-MD5`），应用 Delta（`Content-Language`、`X-I18n-Applied`、`X-I18n-Status`），合并 `Vary`，设置新的 `Content-Length`，写新 body。
+- 未命中/跳过/降级：写上游原始状态码、响应头（过滤 hop-by-hop）与原 body；保留上游 `Content-Length`（HEAD 响应也能保持）。
+- 响应头多值（如多个 `Set-Cookie`）逐条保留；上游原始 4xx/5xx 状态码与 body 原样透传（只要满足类型条件仍会尝试规则转换，规则未命中则原样返回）。
+- 语言信号取自原始请求：query `locale/lang` > `X-I18n-Locale` > `X-I18n-User-Locale` > cookie `locale/lang` > `Accept-Language` > `language` 头 > 路由 `default-locale` > 全局默认。`X-I18n-Tenant/Channel/User-Key` 供规则匹配，不透传给上游。
+- 客户端断开或流式复制异常：若响应已提交则仅结束本次写；未提交返回 `502`。
+
+**扫描隔离（配套修改）**
+
+- 控制面实现类移入 `infrastructure.adapter.{port,repository}.control`、`infrastructure.gateway.control`，全局异常处理移入 `trigger.http.common`。
+- `ControlApplication` 只扫描 `trigger.http.{admin,distribution,common}`、`cases.{catalog,policy,release}`、`domain.{catalog,policy,release,shared}`、`infrastructure.*.control` 与 `config`；不再加载 runtime/代理 Bean，`/inner/v1/transform`、`/api/**` 在控制面返回 404。
+- 未知路径由 `GlobalExceptionHandler` 处理 `NoResourceFoundException` 返回 HTTP 404 + `Response.fail(NOT_FOUND)`（此前会落到通用异常返回 HTTP 200 + 9999）。
+- `SidecarApplication` 扫描 `trigger.http.{inner,proxy}`、`trigger.job`、`cases.runtime`、`domain.runtime`、`domain.shared`、`infrastructure.*.runtime` 与 `config`。
+
+**冒烟结果（临时 MySQL + 控制面发布 v1 + 本地桩上游）**
+
+- 代理 `/api/order/detail`：en-US 输出 `Paid / 3 items / Dec 22, 2026 / Cancel order / View details`，zh-CN 输出对应中文；响应头含 `Content-Language`、`X-I18n-Applied: 1`、`X-I18n-Status: hit`、`Vary`，上游 `ETag` 被移除、`Cache-Control` 保留、`Content-Length` 重算。
+- `POST /api/order/echo?foo=bar&x=1`：上游收到方法/路径/query/body、`X-Custom`、`Cookie`、`Accept-Language` 与 `X-Forwarded-For/Proto`；未收到 `X-Internal-Token`、`X-I18n-*`、`Accept-Encoding`。
+- 超限（>1024B）、HTML、SSE、gzip、上游已带 `X-I18n-Applied`、客户端 `X-I18n: off` 均原样透传且不翻译；大响应 `Content-Length` 保持 4059。
+- 错误：无路由 404、请求体 >1MB 413、上游不可达 502、上游慢于 1s 返回 504、上游 500 透传；query `locale`、cookie `locale` 均按优先级生效；`/inner/v1/status`、`/inner/v1/locale/resolve` 在代理开启时仍可访问。
+- 控制面隔离：`/inner/v1/transform` 与 `/api/order/detail` 在 18081 返回 404；管理接口 `/api/v1/admin/pointer` 正常。

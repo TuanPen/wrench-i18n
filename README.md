@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.2.12 · Maven 多模块
-- 当前进度：**M0 骨架与契约、M1 控制面、M2 数据面已完成**（`mvn package` 通过，53 个单测通过；控制面已完成 MySQL local/s3 冒烟，数据面已完成在线配置热更新/回滚/应急/降级/离线缓存冒烟）；M3 代理壳进行中
+- 当前进度：**M0–M3 已完成**（`mvn package` 通过，55 个单测通过；控制面完成 MySQL local/s3 冒烟，数据面完成热更新/回滚/应急/降级/离线缓存冒烟，代理壳完成转发/回程翻译/透传/错误码冒烟）；M4 迁移收尾待做
 
 ## 设计决策
 
@@ -38,7 +38,7 @@ wrench-i18n/
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 53 个：共享内核 25 + 领域门禁/规则/快照 9 + runtime 19）
+# 1) 编译并运行单测（当前 55 个：共享内核 25 + 领域 26 + 用例 2 + 基础设施 3）
 mvn test
 
 # 2) 打包两个启动壳
@@ -65,6 +65,31 @@ curl -s http://127.0.0.1:18080/inner/v1/status
 - 快照按指针同步：启动先读本地缓存（`data-dir/{pointer.json,manifests,blobs}`），可离线启动；轮询周期 10s + 随机抖动，只补拉本地缺失的 blob，校验 sha256 后整本原子替换。
 - 分片按 `(namespace, locale, bucket)` 惰性加载并受 `index.memory-budget-mb` LRU 限制；升级/回滚/应急总闸在下一次轮询自动生效，无需重启。
 - 转换失败一律原样透传：未就绪返回 `degraded`，不可翻译/已带 `X-I18n-Applied`/请求 `X-I18n: off`/超限/压缩/非 JSON 返回 `skip`，无标记且无字段规则返回 `miss`；命中返回 `hit` + 新 body + 头改写说明。
+
+## M3 代理接入
+
+网关只把需要国际化的路由目标指向数据面（不改写路径）；数据面按 `proxy.routes` 最长前缀匹配转发回原上游，并在回程翻译：
+
+```yaml
+wrench:
+  i18n:
+    sidecar:
+      proxy:
+        enabled: true
+        connect-timeout-ms: 1000
+        read-timeout-ms: 5000
+        max-request-bytes: 1048576
+        routes:
+          - id: order
+            match-prefix: /api/order/
+            upstream: http://order-service:8080
+            default-locale: zh-CN
+```
+
+- 请求：方法/路径/query/body 原样转发，剔除 hop-by-hop、`X-I18n-*`、`X-Internal-Token` 与 `Accept-Encoding`；重算 `X-Forwarded-For/Proto`；body 超 `max-request-bytes` 返回 `413`。
+- 响应：JSON/`+json`/text、`identity` 编码、未带 `X-I18n-Applied`、未 `X-I18n: off` 且不超过 `body.max-bytes` 时缓冲调用转换；命中写新 body + `Content-Language`/`X-I18n-Applied`/`X-I18n-Status`、合并 `Vary`、删 `ETag/Content-MD5` 并重算 `Content-Length`；未命中返回原文与原响应头；超限、压缩、非文本、SSE 或流式响应直接透传。
+- 错误：未命中路由 `404`、请求体过大 `413`、上游不可达 `502`、上游超时 `504`；上游 4xx/5xx 与响应体原样透传。
+- 数据面异常不会返回给用户：转换失败沿用上游原文，只有代理本身不可用才由网关/调用方感知。
 
 ## M1 控制面 API（`/api/v1/admin`，统一返回 `Response<T>`）
 
