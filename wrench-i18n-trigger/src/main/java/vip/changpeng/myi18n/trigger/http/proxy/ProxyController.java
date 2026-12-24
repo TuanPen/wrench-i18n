@@ -11,6 +11,7 @@ import vip.changpeng.myi18n.api.dto.inner.ProxyRouteDTO;
 import vip.changpeng.myi18n.api.dto.inner.ProxySettingsDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformCommandDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformResultDTO;
+import vip.changpeng.myi18n.api.util.HttpCompressionSupport;
 import vip.changpeng.myi18n.cases.runtime.IProxyRouteCase;
 import vip.changpeng.myi18n.cases.runtime.ITransformCase;
 
@@ -124,7 +125,7 @@ public class ProxyController {
             boolean optOut = isOptOut(request.getHeader(I18nProtocolConstants.HEADER_OPT_OUT));
             boolean typeEligible = "application/json".equals(baseContentType)
                     || baseContentType.endsWith("+json") || "text/plain".equals(baseContentType);
-            boolean encodingEligible = encoding.isBlank() || "identity".equalsIgnoreCase(encoding.trim());
+            boolean encodingEligible = HttpCompressionSupport.isDecodable(encoding);
             long contentLength = upstream.headers().firstValueAsLong("Content-Length").orElse(-1L);
             int maxResponseBytes = Math.max(0, settings.getMaxResponseBytes());
             boolean eligible = !optOut && (applied == null || applied.isBlank())
@@ -140,9 +141,22 @@ public class ProxyController {
                 writeOversize(upstream, prefix, in, response);
                 return;
             }
+            byte[] transformBody = prefix;
+            String commandEncoding = encoding;
+            if (HttpCompressionSupport.isCompressed(encoding)) {
+                byte[] decoded = HttpCompressionSupport.decode(prefix, encoding, maxResponseBytes);
+                if (decoded == null) {
+                    // 解压失败或解压后超限：保持原始压缩响应透传
+                    writeOriginal(upstream, response, prefix);
+                    return;
+                }
+                transformBody = decoded;
+                commandEncoding = "identity";
+            }
             TransformResultDTO result = null;
             try {
-                TransformCommandDTO command = buildTransformCommand(request, route, upstream, prefix, optOut, applied);
+                TransformCommandDTO command = buildTransformCommand(request, route, upstream, transformBody,
+                        commandEncoding, optOut, applied);
                 result = transformCase.transform(command);
             } catch (RuntimeException e) {
                 log.warn("proxy transform failed, pass through original: {}", e.getMessage());
@@ -203,7 +217,7 @@ public class ProxyController {
 
     private TransformCommandDTO buildTransformCommand(HttpServletRequest request, ProxyRouteDTO route,
                                                       HttpResponse<?> upstream, byte[] body,
-                                                      boolean optOut, String applied) {
+                                                      String contentEncoding, boolean optOut, String applied) {
         Map<String, String> query = parseQuery(request.getQueryString());
         String explicit = query.get("locale");
         if (explicit == null || explicit.isBlank()) {
@@ -220,7 +234,7 @@ public class ProxyController {
                 .userKey(request.getHeader(I18nProtocolConstants.HEADER_USER_KEY))
                 .responseStatus(upstream.statusCode())
                 .contentType(upstream.headers().firstValue("Content-Type").orElse(""))
-                .contentEncoding(upstream.headers().firstValue("Content-Encoding").orElse(""))
+                .contentEncoding(contentEncoding == null ? "" : contentEncoding)
                 .appliedVersion(applied)
                 .optOut(optOut)
                 .explicitLocale(explicit)
@@ -271,6 +285,8 @@ public class ProxyController {
     private void writeTransformed(HttpResponse<InputStream> upstream, HttpServletResponse response,
                                   TransformResultDTO result) throws IOException {
         Set<String> removed = new HashSet<>();
+        // 转换结果统一为 identity 字节，需移除原始 Content-Encoding
+        removed.add("content-encoding");
         if (result.getRemoveHeaders() != null) {
             for (String header : result.getRemoveHeaders()) {
                 if (header != null) {

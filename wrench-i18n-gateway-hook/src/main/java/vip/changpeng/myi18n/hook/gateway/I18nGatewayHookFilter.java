@@ -19,6 +19,7 @@ import reactor.core.publisher.Sinks;
 import vip.changpeng.myi18n.api.constant.I18nProtocolConstants;
 import vip.changpeng.myi18n.api.dto.inner.TransformCommandDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformResultDTO;
+import vip.changpeng.myi18n.api.util.HttpCompressionSupport;
 import vip.changpeng.myi18n.hook.config.HookProperties;
 import vip.changpeng.myi18n.hook.core.HookClient;
 import vip.changpeng.myi18n.hook.core.HookSkipDecider;
@@ -156,12 +157,25 @@ public class I18nGatewayHookFilter implements GlobalFilter, Ordered {
                             return;
                         }
                         byte[] original = captured.toByteArray();
-                        if (properties.isMarkerRequired() && !skipDecider.markerPresent(original)) {
+                        String contentEncoding = responseHeaders.getFirst(HttpHeaders.CONTENT_ENCODING);
+                        boolean compressed = HttpCompressionSupport.isCompressed(contentEncoding);
+                        byte[] decoded = original;
+                        if (compressed) {
+                            decoded = HttpCompressionSupport.decode(original, contentEncoding, maxBytes);
+                            if (decoded == null) {
+                                // 解压失败或解压后超限：原样透传压缩响应
+                                writeDirect(Mono.just(bufferFactory().wrap(original)))
+                                        .subscribe(ignored -> {}, sink::error, () -> sink.success());
+                                return;
+                            }
+                        }
+                        if (properties.isMarkerRequired() && !skipDecider.markerPresent(decoded)) {
                             writeDirect(Mono.just(bufferFactory().wrap(original)))
                                     .subscribe(ignored -> {}, sink::error, () -> sink.success());
                             return;
                         }
-                        TransformCommandDTO command = buildCommand(responseHeaders, statusCode, original);
+                        String commandEncoding = compressed ? "identity" : contentEncoding;
+                        TransformCommandDTO command = buildCommand(responseHeaders, statusCode, decoded, commandEncoding);
                         hookClient.transform(command).whenComplete((result, error) -> {
                             log.debug("i18n hook result verdict={} changed={}",
                                     result == null ? null : result.getVerdict(), result == null ? null : result.isChanged());
@@ -215,6 +229,8 @@ public class I18nGatewayHookFilter implements GlobalFilter, Ordered {
             }
             mergeVary(headers, result.getAddVary());
             byte[] newBody = result.getBody();
+            // 转换结果为未压缩字节，移除原始压缩声明，由下游/网关按需重新压缩
+            headers.remove(HttpHeaders.CONTENT_ENCODING);
             headers.remove(HttpHeaders.TRANSFER_ENCODING);
             headers.setContentLength(newBody.length);
         }
@@ -246,7 +262,7 @@ public class I18nGatewayHookFilter implements GlobalFilter, Ordered {
         }
 
         private TransformCommandDTO buildCommand(HttpHeaders responseHeaders, HttpStatusCode statusCode,
-                                                byte[] body) {
+                                                byte[] body, String contentEncoding) {
             ServerHttpRequest request = exchange.getRequest();
             HttpHeaders requestHeaders = request.getHeaders();
             URI uri = request.getURI();
@@ -266,7 +282,7 @@ public class I18nGatewayHookFilter implements GlobalFilter, Ordered {
                     .userKey(requestHeaders.getFirst(I18nProtocolConstants.HEADER_USER_KEY))
                     .responseStatus(statusCode == null ? 200 : statusCode.value())
                     .contentType(responseHeaders.getFirst(HttpHeaders.CONTENT_TYPE))
-                    .contentEncoding(responseHeaders.getFirst(HttpHeaders.CONTENT_ENCODING))
+                    .contentEncoding(contentEncoding == null ? "" : contentEncoding)
                     .appliedVersion(responseHeaders.getFirst(I18nProtocolConstants.HEADER_APPLIED))
                     .optOut(HookSkipDecider.isOptOut(requestHeaders.getFirst(I18nProtocolConstants.HEADER_OPT_OUT)))
                     .explicitLocale(explicit)

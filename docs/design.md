@@ -394,7 +394,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **可观测性**：控制台与数据面接入 Actuator + Micrometer Prometheus，提供转换判定/耗时/缺词、快照就绪/版本/刷新结果指标。
 - **运营闭环**：词条 CSV/JSON 导入导出、批量审校/废弃/按语言复制译文、版本差异接口与控制台对比弹窗、缺失词条数据面聚合上报与控制台看板；控制台默认开启 `require-reviewed`。
 - **转换模拟器（PM-4）**：数据面新增 `POST /inner/v1/simulate` 复用转换管线并输出规则/词条/映射/格式化诊断；控制台 `/api/v1/admin/simulate` 调用数据面并持久化调试样例（`i18n_simulate_sample`），页面展示最终 body 与诊断信息。
-- **范围说明**：本阶段未拆 runtime/control 模块、未引入数据库迁移工具、未做多实例分发约束启动检查，留待第二阶段。
+- **范围说明**：本阶段未拆 runtime/control 模块（AR-4），留待后续。
 
 ---
 
@@ -403,3 +403,5 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **AR-5 多实例分发约束**：控制台启动检查 `distribution.type`；`local` 模式打印单实例/共享目录警示，设置 `I18N_DISTRIBUTION_STRICT=true` 时直接拒绝启动（多实例强制 s3 或共享卷）；runbook/README 补充部署约束。
 - **AR-6 数据库迁移**：控制台引入 Flyway（`flyway-core` + `flyway-mysql`），唯一迁移源 `wrench-i18n-console-admin/src/main/resources/db/migration`：`V1__baseline.sql`（控制台表 + 国际化 13 张表 + 初始菜单/角色）、`V2__phase1_improvements.sql`（缺词统计、模拟样例、菜单角色更新）；`baseline-on-migrate=true` 兼容已有库（自动 baseline 到 V1 后执行增量），空库自动 V1→最新；删除控制台 `sql/` 重复脚本，组件 `docs/sql/schema.sql` 改为来源指引，compose 不再挂载 SQL。
 - **AR-7 测试与交付**：两个仓库新增 GitHub Actions `ci.yml` 与 `release.yml`（`v*` tag 发布组件到私服、推送数据面/控制台镜像到 GHCR、Trivy CycloneDX SBOM）；控制台新增 Testcontainers 端到端集成测试 `ConsoleSidecarE2ETest`（MySQL+Redis+进程内数据面，覆盖权限、发布→分发→同步→转换、热更新、回滚、应急与审计）；组件根 POM 配置 `distributionManagement` 与源码包，控制台提供 `-Pprivate-repo` 私服依赖 profile（见 `docs/private-maven-repo.md`）；已保留 `scripts/e2e-smoke.sh` 与 `scripts/load-test.mjs` 基线。
+- **AR-8 预热与降级兜底**：`SnapshotSyncOptionsVO` 增加 `preloadNamespaces/preloadLocales`（Binder 绑定 `index.preload-*`），`CompiledSnapshotAggregate.preload` 在同步/缓存加载时预热匹配分片；无快照时 `DegradedFallbackFilter` 将有效 `$i18n{key}` 清洗为可读 key 再返回（`X-I18n-Status: degraded`），不泄露原始标记。
+- **AR-9 压缩与性能**：`HttpCompressionSupport` 提供 gzip/x-gzip/deflate 有界解压；代理与 SCG 钩子支持压缩响应解压后转换、成功移除 `Content-Encoding`、失败/超限原样透传；补充网关压缩顺序指引与轻量 JSON 重写/本地 SDK 评估（`docs/performance-evaluation.md`），并给出生产规格压测流程。

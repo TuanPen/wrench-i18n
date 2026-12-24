@@ -60,15 +60,17 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `distribution.connect-timeout-ms` / `read-timeout-ms` | `200` / `3000` | 分发调用超时 |
 | `poll.enabled` / `poll.interval-ms` / `poll.jitter-ms` | `true` / `10000` / `3000` | 版本轮询 |
 | `body.max-bytes` | `262144` | 转换响应体上限，超过直接透传 |
-| `index.memory-budget-mb` | `512` | 分片内存缓存预算，超出 LRU 淘汰 |
+| `index.memory-budget-mb` | `512` | 分片内存缓存预算，超出 LRU 淘汰；建议 ≥ 预热分片总大小 |
+| `index.preload-namespaces` / `index.preload-locales` | `[]` / `[]` | 启动/刷新时预热分片：支持 YAML 列表或逗号分隔；为空表示不限制对应维度，两者都为空不预热；例如 `preload-namespaces: [order]`、`preload-locales: [zh-CN, en-US]` |
 | `index.retention-versions` | `5` | 本地保留快照版本数 |
-| `transform.default-locale` | `zh-CN` | 无快照/无法协商时的兜底语言 |
+| `transform.default-locale` | `zh-CN` | 无快照/无法协商时的兜底语言（无快照 `degraded` 时不翻译，仅将有效 `$i18n{key}` 清洗为可读 key，`X-I18n-Status: degraded`） |
 | `transform.emergency-locale` | `en-US` | 应急总闸开启时统一渲染的目标语言（不返回原始标记） |
 | `missing-report.enabled` / `interval-ms` | `true` / `15000` | 缺失词条统计上报开关与周期 |
 | `management.endpoints.web.exposure.include` | `health,info,metrics,prometheus` | Actuator 暴露端点（生产建议仅内网访问） |
 | `proxy.enabled` | `true` | 是否开启代理入口 |
 | `proxy.connect-timeout-ms` / `read-timeout-ms` | `1000` / `5000` | 上游连接/读取超时 |
 | `proxy.max-request-bytes` | `1048576` | 转发请求体上限，超过返回 413 |
+| `body.max-bytes`（代理同时复用为响应上限） | `262144` | 转换与代理响应缓冲上限；上游 gzip/deflate 解压后超限或失败回退原始响应 |
 | `proxy.routes[]` | 空 | `id` / `match-prefix` / `upstream` / `default-locale` |
 
 ### 3.3 网关薄钩子（可选，Spring Cloud Gateway）
@@ -100,7 +102,9 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `circuit-breaker-threshold` | `5` | 连续失败阈值，达到后熔断 |
 | `circuit-breaker-open-ms` | `5000` | 熔断打开时长 |
 
-注意：钩子只拦截正常 `writeWith` 响应（`writeAndFlushWith` 流式写出不拦截）；只处理未压缩的 JSON/`+json`/`text/plain`；失败/超时/熔断均原样透传上游响应，不改变状态码；同一路流量不要同时经过代理与钩子，避免重复转换（`X-I18n-Applied` 会跳过已翻响应）。
+注意：钩子只拦截正常 `writeWith` 响应（`writeAndFlushWith` 流式写出不拦截）；只处理 JSON/`+json`/`text/plain`，支持 `identity`、`gzip`/`x-gzip`、`deflate`（解压后超过 `max-body-bytes` 或失败回退原始响应，不支持 `br`/`zstd`）；失败/超时/熔断均原样透传上游响应，不改变状态码；同一路流量不要同时经过代理与钩子，避免重复转换（`X-I18n-Applied` 会跳过已翻响应）。
+
+压缩顺序：钩子 `order=-100` 早于 `NettyWriteResponseFilter(-1)`；推荐使用 Spring Boot `server.compression`（在钩子之后压缩），不要在钩子之前加响应压缩过滤器；如需避免上游压缩可在路由配置 `RemoveRequestHeader=Accept-Encoding`。详见 `docs/performance-evaluation.md`。
 
 ## 4. 首次部署顺序
 
@@ -146,7 +150,7 @@ curl -s http://127.0.0.1:8080/api/v1/admin/pointer -H "Authorization: Bearer $TO
 curl -s http://127.0.0.1:8080/api/v1/admin/releases -H "Authorization: Bearer $TOKEN"
 ```
 
-`/inner/v1/status` 字段：`ready`、`version`、`emergencyDisabled`、`defaultLocale`、`manifestChecksum`、`shardCount`、`keyCount`、`ruleCount`、`mappingSetCount`、`loadedShardCount`、`lastRefreshAt`、`lastError`。
+`/inner/v1/status` 字段：`ready`、`version`、`emergencyDisabled`、`defaultLocale`、`manifestChecksum`、`shardCount`、`keyCount`、`ruleCount`、`mappingSetCount`、`loadedShardCount`（配置预热后启动即可见 >0）、`lastRefreshAt`、`lastError`。
 
 ```bash
 # Actuator 与 Prometheus（数据面 18080、控制台 8080 均开启，health/prometheus 匿名可访问，生产用内网限制）
@@ -157,7 +161,7 @@ curl -s http://127.0.0.1:8080/actuator/prometheus | grep -E "jvm_|http_server"
 
 ## 6. 监控与告警建议
 
-已接入 Actuator + Micrometer（Prometheus 格式）：系统健康、JVM/HTTP 指标、转换判定与耗时、缺失词条统计、快照版本/就绪/刷新结果。建议采集周期 10–15s，重点看板：`wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_snapshot_ready`、`wrench_i18n_snapshot_version`、`wrench_i18n_snapshot_refresh_total{result="failure"}`、`wrench_i18n_transform_missing_total`。
+已接入 Actuator + Micrometer（Prometheus 格式）：系统健康、JVM/HTTP 指标、转换判定与耗时、缺失词条统计、快照版本/就绪/刷新结果。建议采集周期 10–15s，重点看板：`wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_snapshot_ready`、`wrench_i18n_snapshot_version`、`wrench_i18n_snapshot_loaded_shards`、`wrench_i18n_snapshot_refresh_total{result="failure"}`、`wrench_i18n_transform_missing_total`。
 
 | 告警 | 判定 | 级别 | 处置 |
 |---|---|---|---|
@@ -194,7 +198,7 @@ curl -s http://127.0.0.1:8080/actuator/prometheus | grep -E "jvm_|http_server"
 - **必须备份**：控制台 MySQL `wrench_i18n_console`（控制台表 + 国际化配置与发布元数据）；`local-dir` 产物目录（或 S3 bucket）。产物也可通过重新发布重建，但会生成新版本号。
 - **可不备份**：数据面 `data-dir`（本地缓存，可从控制面重新拉取）。
 - **迁移与升级**：表结构由控制台 Flyway 自动迁移（唯一迁移源 `wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`）；升级时先备份 MySQL，再启动新版本控制台；禁止手工改 `flyway_schema_history`，新增表结构只能追加 `V{n}__*.sql`。
-- **回归验证**：发布前可执行 `bash scripts/e2e-smoke.sh`（主链路 13 项冒烟）与 `node scripts/load-test.mjs`（压测基线对比 `docs/load-baseline.md`）；控制台仓库可执行 `mvn -pl wrench-i18n-console-admin -am test -Dtest=ConsoleSidecarE2ETest -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false` 跑 Testcontainers 端到端集成测试（需 Docker）。
+- **回归验证**：发布前可执行 `bash scripts/e2e-smoke.sh`（主链路 14 项冒烟，含 gzip 响应）与 `node scripts/load-test.mjs`（压测基线对比 `docs/load-baseline.md`；生产规格压测流程见 `docs/performance-evaluation.md`）；控制台仓库可执行 `mvn -pl wrench-i18n-console-admin -am test -Dtest=ConsoleSidecarE2ETest -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false` 跑 Testcontainers 端到端集成测试（需 Docker）。
 - 恢复顺序：MySQL → 产物目录（或重新发布）→ 启动控制面 → 启动数据面 → 检查 `/status` 版本与 `ready`。
 - 发布前建议在测试环境执行 `validate`；生产避免高并发发布（指针 CAS 冲突会失败，不会破坏当前生效版本）。
 

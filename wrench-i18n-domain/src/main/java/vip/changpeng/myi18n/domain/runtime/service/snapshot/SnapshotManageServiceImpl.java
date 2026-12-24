@@ -106,7 +106,7 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
         synchronized (lock) {
             try {
                 if (current == null) {
-                    tryLoadFromCache(memoryBudget);
+                    tryLoadFromCache(memoryBudget, options);
                 }
                 SnapshotPointerVO pointer = distributionPort.fetchPointer();
                 if (pointer == null) {
@@ -155,6 +155,7 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
                 List<MappingSetAggregate> mappings = readMappings(manifest);
                 CompiledSnapshotAggregate snapshot = compileService.compile(version, manifest, rules, mappings,
                         new CacheFirstShardLoader(), memoryBudget);
+                preload(snapshot, options);
                 this.current = snapshot;
                 this.emergencyDisabled = emergency;
                 cacheRepository.writePointer(pointer);
@@ -171,7 +172,7 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
         }
     }
 
-    private void tryLoadFromCache(long memoryBudget) {
+    private void tryLoadFromCache(long memoryBudget, SnapshotSyncOptionsVO options) {
         try {
             SnapshotPointerVO pointer = cacheRepository.readPointer();
             if (pointer == null || pointer.activeVersionOrZero() <= 0) {
@@ -195,6 +196,7 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
             List<MappingSetAggregate> mappings = readMappings(manifest);
             CompiledSnapshotAggregate snapshot = compileService.compile(version, manifest, rules, mappings,
                     new CacheFirstShardLoader(), memoryBudget);
+            preload(snapshot, options);
             this.current = snapshot;
             this.emergencyDisabled = pointer.isEmergency();
             this.manifestChecksum = pointer.getManifestChecksum() == null ? "" : pointer.getManifestChecksum();
@@ -202,6 +204,13 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
         } catch (RuntimeException ignored) {
             // 本地缓存不完整时交给后续从分发接口补齐
         }
+    }
+
+    private static void preload(CompiledSnapshotAggregate snapshot, SnapshotSyncOptionsVO options) {
+        if (snapshot == null || options == null) {
+            return;
+        }
+        snapshot.preload(options.getPreloadNamespaces(), options.getPreloadLocales());
     }
 
     private static Set<String> collectShas(SnapshotManifestVO manifest) {

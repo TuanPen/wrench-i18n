@@ -67,6 +67,9 @@ check "英文响应翻译" bash -c "grep -q '\"status\":\"Paid\"' <<< '$EN' && g
 check "英文响应无原始标记" bash -c "! grep -q '\\\$i18n{' <<< '$EN'"
 check "中文响应翻译" bash -c "grep -q '已支付' <<< '$ZH' && grep -q '共 3 件商品' <<< '$ZH'"
 check "无标记响应原样透传" bash -c "grep -q '\"count\":12' <<< '$PLAIN'"
+GZIP_BODY=$(curl -fsS -m 5 "$GATEWAY_URL/api/order/gzip" -H "Accept-Language: en-US" || true)
+GZIP_HEAD=$(curl -sS -m 5 -D - -o /dev/null "$GATEWAY_URL/api/order/gzip" -H "Accept-Language: en-US" || true)
+check "gzip 响应翻译且输出未压缩" bash -c "grep -q '\"summary\":\"3 items\"' <<< '$GZIP_BODY' && ! grep -qi 'Content-Encoding: gzip' <<< '$GZIP_HEAD'"
 
 echo "== 4. 管理接口越权保护 =="
 NO_AUTH_CODE=$(curl -sS -m 5 "$CONSOLE_URL/api/v1/admin/pointer" || true)

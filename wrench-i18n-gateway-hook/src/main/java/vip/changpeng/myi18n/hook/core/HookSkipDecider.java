@@ -2,6 +2,7 @@ package vip.changpeng.myi18n.hook.core;
 
 import lombok.RequiredArgsConstructor;
 import vip.changpeng.myi18n.api.constant.I18nProtocolConstants;
+import vip.changpeng.myi18n.api.util.HttpCompressionSupport;
 import vip.changpeng.myi18n.hook.config.HookProperties;
 
 import java.nio.charset.StandardCharsets;
@@ -43,8 +44,7 @@ public class HookSkipDecider {
         if (appliedVersion != null && !appliedVersion.isBlank()) {
             return false;
         }
-        if (contentEncoding != null && !contentEncoding.isBlank()
-                && !"identity".equalsIgnoreCase(contentEncoding.trim())) {
+        if (!HttpCompressionSupport.isDecodable(contentEncoding)) {
             return false;
         }
         String baseType = baseContentType(contentType);

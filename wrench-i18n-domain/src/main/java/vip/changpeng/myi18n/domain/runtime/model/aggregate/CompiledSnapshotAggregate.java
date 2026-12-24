@@ -167,6 +167,44 @@ public final class CompiledSnapshotAggregate {
         }
     }
 
+    /**
+     * 按配置预热分片：namespace/locale 为空表示不限制对应维度；两个列表都为空时不做预热。
+     * 返回本次实际加载成功的分片数。
+     */
+    public int preload(List<String> preloadNamespaces, List<String> preloadLocales) {
+        boolean hasNamespaceFilter = preloadNamespaces != null && preloadNamespaces.stream()
+                .anyMatch(value -> value != null && !value.isBlank());
+        boolean hasLocaleFilter = preloadLocales != null && preloadLocales.stream()
+                .anyMatch(value -> value != null && !value.isBlank());
+        if (!hasNamespaceFilter && !hasLocaleFilter) {
+            return 0;
+        }
+        Set<String> namespaces = new LinkedHashSet<>();
+        if (preloadNamespaces != null) {
+            preloadNamespaces.stream().filter(v -> v != null && !v.isBlank()).map(String::trim)
+                    .forEach(namespaces::add);
+        }
+        Set<String> localesFilter = new LinkedHashSet<>();
+        if (preloadLocales != null) {
+            preloadLocales.stream().filter(v -> v != null && !v.isBlank()).map(String::trim)
+                    .forEach(localesFilter::add);
+        }
+        int loaded = 0;
+        for (ShardRefVO ref : shardRefs.values()) {
+            if (!namespaces.isEmpty() && !namespaces.contains(ref.getNamespace())) {
+                continue;
+            }
+            if (!localesFilter.isEmpty() && !localesFilter.contains(ref.getLocale())) {
+                continue;
+            }
+            int bucket = ref.getBucket() == null ? 0 : ref.getBucket();
+            if (shard(ref.getNamespace(), ref.getLocale(), bucket) != null) {
+                loaded++;
+            }
+        }
+        return loaded;
+    }
+
     private CompiledShardVO shard(String namespace, String locale, int bucket) {
         String key = shardKey(namespace, locale, bucket);
         synchronized (shardCache) {

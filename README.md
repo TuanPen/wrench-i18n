@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.5.16 · Maven 多模块
-- 当前进度：**M0–M3 已完成**（组件 76 个单测 + 控制台 Testcontainers 端到端集成测试通过）；交付 `Dockerfile`、运维手册、Spring Cloud Gateway 薄钩子、CI/发布流水线与私服发布能力；不包含旧项目兼容/迁移
+- 当前进度：**M0–M3 已完成**（组件 89 个单测 + 控制台 Testcontainers 端到端集成测试通过）；交付 `Dockerfile`、运维手册、Spring Cloud Gateway 薄钩子、CI/发布流水线与私服发布能力；不包含旧项目兼容/迁移
 
 ## 设计决策
 
@@ -42,7 +42,7 @@ wrench-i18n/
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 76 个）
+# 1) 编译并运行单测（当前 89 个）
 mvn test
 
 # 2) 打包数据面启动壳
@@ -63,12 +63,12 @@ curl -s http://127.0.0.1:18080/inner/v1/status
 **数据面行为要点**
 
 - 快照按指针同步：启动先读本地缓存（`data-dir/{pointer.json,manifests,blobs}`），可离线启动；轮询周期 10s + 随机抖动，只补拉本地缺失的 blob，校验 sha256 后整本原子替换。
-- 分片按 `(namespace, locale, bucket)` 惰性加载并受 `index.memory-budget-mb` LRU 限制；升级/回滚/应急总闸在下一次轮询自动生效，无需重启。
+- 分片按 `(namespace, locale, bucket)` 惰性加载并受 `index.memory-budget-mb` LRU 限制；可配置 `index.preload-namespaces` / `index.preload-locales` 在启动/刷新时预热匹配分片（空列表表示不限制对应维度，两者都空不预热）；升级/回滚/应急总闸在下一次轮询自动生效，无需重启。
 - 应急总闸开启时不再透传原文：忽略请求语言与规则门禁，统一按 `transform.emergency-locale`（默认 `en-US`）渲染标记与字段映射/格式化，缺词降级为可读 key，不返回 `$i18n{...}` 原始标记。
-- 转换失败一律原样透传：未就绪返回 `degraded`，不可翻译/已带 `X-I18n-Applied`/请求 `X-I18n: off`/超限/压缩/非 JSON 返回 `skip`，无标记且无字段规则返回 `miss`；命中返回 `hit` + 新 body + 头改写说明。
+- 转换失败一律原样透传；无快照时返回 `degraded` 并把有效 `$i18n{key}` 清洗为可读 key（不返回原始标记），不可翻译/已带 `X-I18n-Applied`/请求 `X-I18n: off`/超限/非 JSON 返回 `skip`，无标记且无字段规则返回 `miss`；命中返回 `hit` + 新 body + 头改写说明。
 - 缺失词条统计：渲染缺词时按 `namespace|key|locale` 在内存累计，`missing-report.interval-ms`（默认 15s）批量上报 `POST /inner/v1/distribution/missing-keys`，控制台落 `i18n_missing_key_stat` 并在「缺失词条」页展示。
 - 转换模拟器：数据面新增 `POST /inner/v1/simulate`（复用同一转换管线，额外返回命中规则、渲染/缺失词条、映射/格式化命中数与最终 body）；控制台 `/api/v1/admin/simulate` 代理调用数据面并保存调试样例到 `i18n_simulate_sample`，配置 `wrench.i18n.control.simulate.sidecar-url`（默认 `http://127.0.0.1:18080`）与 `timeout-ms`（默认 3000）。
-- 可观测：数据面暴露 `/actuator/health`、`/actuator/metrics`、`/actuator/prometheus`，含 `wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_transform_missing_total`、`wrench_i18n_snapshot_ready/version/emergency`、`wrench_i18n_snapshot_refresh_total{result}`。
+- 可观测：数据面暴露 `/actuator/health`、`/actuator/metrics`、`/actuator/prometheus`，含 `wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_transform_missing_total`、`wrench_i18n_snapshot_ready/version/emergency/loaded_shards`、`wrench_i18n_snapshot_refresh_total{result}`。
 
 ## M3 代理接入
 
@@ -91,7 +91,7 @@ wrench:
 ```
 
 - 请求：方法/路径/query/body 原样转发，剔除 hop-by-hop、`X-I18n-*`、`X-Internal-Token` 与 `Accept-Encoding`；重算 `X-Forwarded-For/Proto`；body 超 `max-request-bytes` 返回 `413`。
-- 响应：JSON/`+json`/text、`identity` 编码、未带 `X-I18n-Applied`、未 `X-I18n: off` 且不超过 `body.max-bytes` 时缓冲调用转换；命中写新 body + `Content-Language`/`X-I18n-Applied`/`X-I18n-Status`、合并 `Vary`、删 `ETag/Content-MD5` 并重算 `Content-Length`；未命中返回原文与原响应头；超限、压缩、非文本、SSE 或流式响应直接透传。
+- 响应：JSON/`+json`/text、`identity` 或 `gzip`/`deflate` 编码（超出上限则回退透传）、未带 `X-I18n-Applied`、未 `X-I18n: off` 且不超过 `body.max-bytes` 时缓冲（必要时有界解压）调用转换，改写后移除 `Content-Encoding` 并重算长度；命中写新 body + `Content-Language`/`X-I18n-Applied`/`X-I18n-Status`、合并 `Vary`、删 `ETag/Content-MD5` 并重算 `Content-Length`；未命中返回原文与原响应头；超限、压缩、非文本、SSE 或流式响应直接透传。
 - 错误：未命中路由 `404`、请求体过大 `413`、上游不可达 `502`、上游超时 `504`；上游 4xx/5xx 与响应体原样透传。
 - 数据面异常不会返回给用户：转换失败沿用上游原文，只有代理本身不可用才由网关/调用方感知。
 
@@ -159,17 +159,18 @@ wrench:
 ```
 
 - 自动装配 `I18nGatewayHookFilter`（Spring Cloud Gateway `GlobalFilter`，order=-100，早于 `NettyWriteResponseFilter`）；
-- 只处理白名单路由内、JSON/`+json`/`text/plain`、`identity` 编码、未带 `X-I18n-Applied` 的响应；其余流式透传；
+- 只处理白名单路由内、JSON/`+json`/`text/plain`、`identity`/`gzip`/`deflate` 编码（解压后超限或失败回退原样透传）、未带 `X-I18n-Applied` 的响应；其余流式透传；
 - 有界缓冲：≤ `max-body-bytes` 尝试转换，未知长度/超限自动切为流式透传；
 - 异步调用 + 超时 + 轻量熔断；失败/超时/熔断/数据面无快照一律返回上游原文，不改状态码；
 - 不改业务上游代码；与代理模式同一协议、同一份快照，只是调用位置从数据面转到网关插件。
+- 压缩顺序：钩子 order=-100 早于 `NettyWriteResponseFilter`，推荐由 Spring Boot `server.compression` 在钩子之后压缩；不要在钩子之前压缩响应；路由可加 `RemoveRequestHeader=Accept-Encoding` 减少一次解压（详见 `docs/performance-evaluation.md`）。
 
 演示项目（独立目录）：`D:/IdeaProjects/wrench-i18n-scg-demo`（Spring Boot 3.2.12 / Spring Cloud 2023.0.3，`demo-gateway:18082` + `demo-upstream:19090`），启动与验证步骤见项目内 `README.md`。
 
 ## 交付与运维
 
 - 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
-- 工程化脚本：`scripts/e2e-smoke.sh`（主链路冒烟，13 项）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
+- 工程化脚本：`scripts/e2e-smoke.sh`（主链路冒烟，14 项，含 gzip 响应）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
 - 私服与集成测试：核心库发布到 Nexus/Artifactory 与凭据配置见 [`docs/private-maven-repo.md`](docs/private-maven-repo.md)；控制台 Testcontainers E2E（MySQL + Redis + 数据面同步/转换/热更新/回滚/应急/权限）位于控制台仓库 `ConsoleSidecarE2ETest`；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
 - Spring Cloud Gateway 薄钩子演示项目：`D:/IdeaProjects/wrench-i18n-scg-demo`。
@@ -180,6 +181,7 @@ wrench:
 - [数据库表结构说明（唯一维护源为控制台 Flyway 迁移）](docs/sql/schema.sql)
 - [本地依赖 compose（MySQL + MinIO）](docs/dev-ops/docker-compose.yml)
 - [压测基线](docs/load-baseline.md)
+- [性能与压缩响应评估（AR-9）](docs/performance-evaluation.md)
 - [私服发布与私有依赖消费 / Testcontainers 集成测试](docs/private-maven-repo.md)
 - [运维手册（Runbook）](docs/runbook.md)
 

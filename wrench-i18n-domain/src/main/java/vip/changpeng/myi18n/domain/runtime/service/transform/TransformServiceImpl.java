@@ -12,6 +12,7 @@ import vip.changpeng.myi18n.domain.runtime.model.valobj.VerdictVO;
 import vip.changpeng.myi18n.domain.runtime.service.ITransformService;
 import vip.changpeng.myi18n.domain.runtime.service.emergency.EmergencyFallbackPolicy;
 import vip.changpeng.myi18n.domain.runtime.service.filter.AdmissionFilter;
+import vip.changpeng.myi18n.domain.runtime.service.filter.DegradedFallbackFilter;
 import vip.changpeng.myi18n.domain.runtime.service.filter.MarkerScanFilter;
 import vip.changpeng.myi18n.domain.runtime.service.filter.RenderFilter;
 import vip.changpeng.myi18n.domain.runtime.service.filter.RewriteFilter;
@@ -31,6 +32,7 @@ public class TransformServiceImpl implements ITransformService {
     private final ILocaleResolveService localeResolveService;
     private final IRuleDecisionService ruleDecisionService;
     private final AdmissionFilter admissionFilter;
+    private final DegradedFallbackFilter degradedFallbackFilter;
     private final MarkerScanFilter markerScanFilter;
     private final RenderFilter renderFilter;
     private final RewriteFilter rewriteFilter;
@@ -46,6 +48,14 @@ public class TransformServiceImpl implements ITransformService {
                     .delta(vip.changpeng.myi18n.domain.runtime.model.valobj.HeaderDeltaVO.empty())
                     .elapsedMs((System.nanoTime() - startNanos) / 1_000_000L)
                     .build();
+        }
+        if (snapshot == null) {
+            // 无快照：不翻译，但清洗原始标记为可读 key，避免降级时泄露给用户
+            TransformSessionEntity degradedSession = TransformSessionEntity.builder()
+                    .command(command)
+                    .build();
+            degradedFallbackFilter.filter(degradedSession);
+            return rewriteFilter.filter(degradedSession, startNanos);
         }
         boolean markerHint = MarkerScanFilter.containsPrefix(command.getBody());
         LocaleContextVO localeContext = localeResolveService.resolve(command, snapshot);

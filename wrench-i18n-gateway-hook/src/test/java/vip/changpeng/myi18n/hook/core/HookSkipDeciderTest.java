@@ -33,7 +33,9 @@ class HookSkipDeciderTest {
         assertTrue(decider.responseEligible("application/json; charset=UTF-8", null, null, 100));
         assertTrue(decider.responseEligible("text/plain", "identity", "", 1024));
         assertFalse(decider.responseEligible("text/html", null, null, 100));
-        assertFalse(decider.responseEligible("application/json", "gzip", null, 100));
+        assertTrue(decider.responseEligible("application/json", "gzip", null, 100));
+        assertTrue(decider.responseEligible("application/json", "deflate", null, 100));
+        assertFalse(decider.responseEligible("application/json", "br", null, 100));
         assertFalse(decider.responseEligible("application/json", null, "v1", 100));
         assertTrue(decider.responseEligible("application/json", null, null, -1));
         assertFalse(decider.responseEligible("application/json", null, null, 1025));

@@ -14,7 +14,7 @@
 - 接入：翻译代理壳与 Spring Cloud Gateway 薄钩子（有界缓冲、超时、熔断、失败透传）；演示网关 + 上游端到端通过。
 - 热更新：发布、回滚、应急总闸均在一个轮询周期（约 10–15s）内自动生效，无需重启。
 - 应急总闸：开启后忽略请求语言与规则门禁，统一按 `wrench.i18n.sidecar.transform.emergency-locale`（默认 `en-US`）渲染，不返回 `$i18n{...}` 原始标记。
-- 质量：组件 76 个单元测试通过；控制台前端生产构建通过；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 13 项冒烟通过；压测基线见 `docs/load-baseline.md`。
+- 质量：组件 89 个单元测试通过；控制台 Testcontainers 集成 E2E 通过；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 14 项冒烟通过；压测基线与性能评估见 `docs/load-baseline.md`、`docs/performance-evaluation.md`。
 
 ---
 
@@ -105,8 +105,8 @@
 | AR-5 | ✅ 已完成 | 控制台启动检查 `distribution.type`：local 模式打印单实例/共享目录警示，`I18N_DISTRIBUTION_STRICT=true` 时拒绝启动；runbook/README 补充多实例约束 |
 | AR-6 | ✅ 已完成 | 控制台接入 Flyway（`V1__baseline.sql` + `V2__phase1_improvements.sql`，`baseline-on-migrate` 兼容已有库）；空库 V1→V2 实测通过，已有库自动 baseline→V2 实测通过；删除控制台 `sql/` 与组件重复表结构，仅保留来源指引；compose 与文档同步 |
 | AR-7 | ✅ 已完成 | 组件 76 个单测；控制台 Testcontainers 集成 E2E（`ConsoleSidecarE2ETest`，MySQL+Redis+进程内数据面，覆盖权限/发布/分发/同步/转换/热更新/回滚/应急/审计，实测通过）；两端 CI（测试/打包/镜像/SBOM）与发布流水线（`v*` tag 发布组件到私服、推送数据面/控制台镜像到 GHCR）；`scripts/e2e-smoke.sh`、`scripts/load-test.mjs` 与 `docs/load-baseline.md`；私服发布与消费文档 `docs/private-maven-repo.md`。生产规格独立压测机基线归入 AR-9 |
-| AR-8 | ⬜ 未开始 | `index.preload-*` 启动预热；无快照 `degraded` 时清洗 `$i18n{}` 标记兜底 |
-| AR-9 | ⚠️ 部分完成 | 已补开发机吞吐/P99 基线（`docs/load-baseline.md`）。**剩余**：压缩响应处理/网关压缩顺序指引、轻量 JSON 重写或本地 SDK 评估、生产环境独立压测机基线 |
+| AR-8 | ✅ 已完成 | `index.preload-namespaces/preload-locales` 启动/刷新预热分片（`SnapshotSyncOptionsVO` → `CompiledSnapshotAggregate.preload`，支持按命名空间、语言或交集；E2E 断言预热分片数；新增 `wrench_i18n_snapshot_loaded_shards` 指标）；无快照 `degraded` 时由 `DegradedFallbackFilter` 将有效 `$i18n{key}` 清洗为可读 key，`X-I18n-Status: degraded`，opt-out/已翻/压缩/超限/非文本保持原样 |
+| AR-9 | ✅ 已完成（目标环境实测待执行） | 代理与 SCG 钩子支持 `gzip`/`x-gzip`/`deflate` 有界解压转换并失败回退原样透传（公共工具 `HttpCompressionSupport` 单测覆盖）；压缩顺序指引、轻量 JSON 重写/本地 SDK 评估见 `docs/performance-evaluation.md`；开发机基线见 `docs/load-baseline.md`，生产规格压测流程已文档化，目标环境实测数据需在独立压测机执行后填入记录 |
 
 > 说明：PM-2、PM-5、AR-2、AR-3 的主体已落地，表中已单列剩余子项；清单以本节为准。
 
@@ -121,4 +121,6 @@
 - 控制台安全与菜单：`wrench-i18n-console-framework/.../SecurityConfig.java`、`wrench-i18n-console-admin/src/main/resources/db/migration/V1__baseline.sql`
 - 表结构唯一维护源：`wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`（组件 `docs/sql/schema.sql` 仅为来源指引）
 - 集成测试与私服：`wrench-i18n-console/.../e2e/ConsoleSidecarE2ETest.java`、`wrench-i18n/docs/private-maven-repo.md`、`.github/workflows/release.yml`
+- 预热与降级兜底：`CompiledSnapshotAggregate.preload`、`SnapshotManageServiceImpl`、`DegradedFallbackFilter`、`RewriteFilter`
+- 压缩与性能评估：`HttpCompressionSupport`、`ProxyController`、`I18nGatewayHookFilter`、`docs/performance-evaluation.md`、`docs/load-baseline.md`
 

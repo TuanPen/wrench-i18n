@@ -25,11 +25,20 @@ public class RewriteFilter {
 
         if (session.isTerminated()) {
             String verdict = session.getVerdict() == null ? VerdictVO.SKIP : session.getVerdict();
+            if (session.isBodyChanged() && session.getRewrittenBody() != null) {
+                return changed(session, verdict, locale, version, session.getRewrittenBody(), elapsedMs);
+            }
             return base(session, verdict, false, locale, version, EMPTY, elapsedMs);
         }
         if (!session.isBodyChanged()) {
             return base(session, VerdictVO.MISS, false, locale, version, EMPTY, elapsedMs);
         }
+        return changed(session, VerdictVO.HIT, locale, version,
+                session.getRewrittenBody() == null ? EMPTY : session.getRewrittenBody(), elapsedMs);
+    }
+
+    private TransformResultVO changed(TransformSessionEntity session, String verdict, String locale,
+                                      String version, byte[] body, long elapsedMs) {
         HeaderDeltaVO delta = HeaderDeltaVO.builder()
                 .setHeaders(new java.util.LinkedHashMap<>())
                 .addVary(new java.util.ArrayList<>(VARY_HEADERS))
@@ -41,13 +50,13 @@ public class RewriteFilter {
         if (!version.isBlank()) {
             delta.getSetHeaders().put("X-I18n-Applied", version);
         }
-        delta.getSetHeaders().put("X-I18n-Status", VerdictVO.HIT);
+        delta.getSetHeaders().put("X-I18n-Status", verdict);
         return TransformResultVO.builder()
                 .changed(true)
-                .verdict(VerdictVO.HIT)
+                .verdict(verdict)
                 .locale(locale)
                 .version(version)
-                .body(session.getRewrittenBody() == null ? EMPTY : session.getRewrittenBody())
+                .body(body)
                 .delta(delta)
                 .markersResolved(session.getMarkersResolved())
                 .missingCount(session.getMissingCount())

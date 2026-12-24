@@ -7,12 +7,17 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import vip.changpeng.myi18n.api.dto.inner.SidecarStatusDTO;
 import vip.changpeng.myi18n.cases.runtime.ISnapshotCase;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.SnapshotStateVO;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.SnapshotSyncOptionsVO;
 import vip.changpeng.myi18n.domain.runtime.service.snapshot.ISnapshotManageService;
+
+import java.util.List;
 
 /**
  * 快照同步用例：从配置读取内存预算与保留版本数，驱动数据面同步并向上暴露状态。
@@ -23,6 +28,7 @@ import vip.changpeng.myi18n.domain.runtime.service.snapshot.ISnapshotManageServi
 public class SnapshotCaseImpl implements ISnapshotCase, InitializingBean {
 
     private final ISnapshotManageService snapshotManageService;
+    private final Environment environment;
 
     @Autowired(required = false)
     private MeterRegistry meterRegistry;
@@ -60,6 +66,8 @@ public class SnapshotCaseImpl implements ISnapshotCase, InitializingBean {
         SnapshotSyncOptionsVO options = SnapshotSyncOptionsVO.builder()
                 .memoryBudgetBytes(Math.max(1, memoryBudgetMb) * 1024L * 1024L)
                 .retentionVersions(retentionVersions)
+                .preloadNamespaces(preloadList("wrench.i18n.sidecar.index.preload-namespaces"))
+                .preloadLocales(preloadList("wrench.i18n.sidecar.index.preload-locales"))
                 .build();
         try {
             snapshotManageService.refresh(options);
@@ -87,5 +95,16 @@ public class SnapshotCaseImpl implements ISnapshotCase, InitializingBean {
                 service -> service.state().getVersion()).register(meterRegistry);
         Gauge.builder("wrench.i18n.snapshot.emergency", snapshotManageService,
                 service -> service.state().isEmergencyDisabled() ? 1 : 0).register(meterRegistry);
+        Gauge.builder("wrench.i18n.snapshot.loaded_shards", snapshotManageService,
+                service -> service.state().getLoadedShardCount()).register(meterRegistry);
+    }
+
+    private List<String> preloadList(String key) {
+        return Binder.get(environment).bind(key, Bindable.listOf(String.class)).orElse(List.of())
+                .stream()
+                .filter(value -> value != null && !value.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
     }
 }
