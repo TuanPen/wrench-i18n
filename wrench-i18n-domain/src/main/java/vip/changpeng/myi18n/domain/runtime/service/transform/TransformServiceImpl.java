@@ -10,6 +10,7 @@ import vip.changpeng.myi18n.domain.runtime.model.valobj.RuleDecisionVO;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.TransformResultVO;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.VerdictVO;
 import vip.changpeng.myi18n.domain.runtime.service.ITransformService;
+import vip.changpeng.myi18n.domain.runtime.service.emergency.EmergencyFallbackPolicy;
 import vip.changpeng.myi18n.domain.runtime.service.filter.AdmissionFilter;
 import vip.changpeng.myi18n.domain.runtime.service.filter.MarkerScanFilter;
 import vip.changpeng.myi18n.domain.runtime.service.filter.RenderFilter;
@@ -49,6 +50,11 @@ public class TransformServiceImpl implements ITransformService {
         boolean markerHint = MarkerScanFilter.containsPrefix(command.getBody());
         LocaleContextVO localeContext = localeResolveService.resolve(command, snapshot);
         RuleDecisionVO decision = ruleDecisionService.decide(snapshot, command, markerHint);
+        if (emergency) {
+            // 应急总闸：忽略请求语言与规则门禁，统一按应急语言（默认 en-US）渲染
+            localeContext = EmergencyFallbackPolicy.overrideLocale(localeContext, command);
+            decision = EmergencyFallbackPolicy.allowMarkers(decision);
+        }
         TransformSessionEntity session = TransformSessionEntity.builder()
                 .command(command)
                 .snapshot(snapshot)

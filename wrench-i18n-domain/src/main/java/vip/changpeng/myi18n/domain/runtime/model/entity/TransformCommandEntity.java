@@ -36,4 +36,6 @@ public class TransformCommandEntity {
     private String acceptLanguage;
     private String routeDefaultLocale;
     private String globalDefaultLocale;
+    /** 应急总闸开启时的目标语言，默认 en-US */
+    private String emergencyLocale;
 }

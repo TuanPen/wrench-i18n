@@ -59,6 +59,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `index.memory-budget-mb` | `512` | 分片内存缓存预算，超出 LRU 淘汰 |
 | `index.retention-versions` | `5` | 本地保留快照版本数 |
 | `transform.default-locale` | `zh-CN` | 无快照/无法协商时的兜底语言 |
+| `transform.emergency-locale` | `en-US` | 应急总闸开启时统一渲染的目标语言（不返回原始标记） |
 | `proxy.enabled` | `true` | 是否开启代理入口 |
 | `proxy.connect-timeout-ms` / `read-timeout-ms` | `1000` / `5000` | 上游连接/读取超时 |
 | `proxy.max-request-bytes` | `1048576` | 转发请求体上限，超过返回 413 |
@@ -119,14 +120,14 @@ curl -s -X POST "$B/api/v1/admin/releases/validate" -H "Authorization: Bearer $T
 curl -s -X POST "$B/api/v1/admin/releases/publish?note=release%20v2" -H "Authorization: Bearer $TOKEN" -H "X-Operator: alice"
 # 回滚到指定 READY 版本
 curl -s -X POST "$B/api/v1/admin/releases/1/rollback" -H "Authorization: Bearer $TOKEN" -H "X-Operator: alice"
-# 应急总闸：数据面下一轮轮询后全部跳过转换（直接透传），不依赖新发布
+# 应急总闸：数据面下一轮轮询后忽略请求语言与规则，统一按默认语言 en-US 渲染（不返回原始标记），不依赖新发布
 curl -s -X POST "$B/api/v1/admin/pointer/emergency-disable" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
 curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
 ```
 
 - 发布成功即写新 manifest/分片并原子切换指针；数据面在 `poll.interval-ms + poll.jitter-ms` 内自动切换，请求内固定一个版本，不会半新半旧。
 - 回滚只改指针，旧版本产物与数据面本地缓存仍保留；目标回滚时间约一个轮询周期（建议 SLA ≤ 15s）。
-- 应急总闸生效延迟同轮询周期；需要立即生效可重启数据面（会先读本地缓存）。
+- 应急总闸生效延迟同轮询周期（建议 SLA ≤ 15s）；开启后所有可翻译响应统一输出 `transform.emergency-locale`（默认 `en-US`），响应头 `Content-Language: en-US`，不会再透传 `$i18n{...}` 原始标记；需要立即生效可重启数据面（会先读本地缓存）。
 
 ### 5.2 观测
 
@@ -149,7 +150,7 @@ curl -s http://127.0.0.1:8080/api/v1/admin/releases -H "Authorization: Bearer $T
 | 数据面未就绪 | `/inner/v1/status` 连续 2 次 `ready=false` | P1 | 查 `lastError`、控制面/网络/凭据；必要时网关先把路由切回原上游 |
 | 快照同步持续失败 | `lastError` 非空持续 > 1 分钟 | P2 | 查控制面存活、分发存储、token；数据面仍用旧版本服务 |
 | 实例版本不一致 | 同组实例 `version` 差异持续 > 60s | P2 | 检查轮询是否被阻塞、控制面是否可达；必要时重启落后实例 |
-| 应急总闸开启 | `emergencyDisabled=true` | P2 | 确认是否为计划操作；确认后关闭 |
+| 应急总闸开启 | `emergencyDisabled=true` | P2 | 确认是否为计划操作；此期间响应统一按 en-US 渲染，确认后关闭恢复正常多语言 |
 | 加载分片超预算 | `loadedShardCount` 持续增长或接近内存上限 | P3 | 调整 `index.memory-budget-mb` 或扩容；观察 GC |
 | 控制面不可用 | `/api/v1/admin/pointer` 探活失败 | P2 | 不影响线上翻译；尽快恢复以继续改配置 |
 | 代理上游错误率 | 502/504 占代理请求比例 > 1%（5 分钟） | P1 | 查上游存活/超时配置/连接池；必要时回切网关路由 |

@@ -56,6 +56,8 @@ public class SidecarProperties {
 
     @Data
     public static class Transform {
+        private String defaultLocale = "zh-CN";
+        private String emergencyLocale = "en-US";
         private Integer jobTimeoutMs = 30;
         private Integer workerThreads = 0;
     }

@@ -21,10 +21,6 @@ public class AdmissionFilter {
             session.terminate(VerdictVO.DEGRADED);
             return;
         }
-        if (session.isEmergencyDisabled()) {
-            session.terminate(VerdictVO.SKIP);
-            return;
-        }
         if (cmd == null) {
             session.terminate(VerdictVO.SKIP);
             return;

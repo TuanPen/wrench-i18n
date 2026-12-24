@@ -12,6 +12,7 @@ import vip.changpeng.myi18n.domain.runtime.model.valobj.HeaderDeltaVO;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.LocaleContextVO;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.TransformResultVO;
 import vip.changpeng.myi18n.domain.runtime.service.ITransformService;
+import vip.changpeng.myi18n.domain.runtime.service.emergency.EmergencyFallbackPolicy;
 import vip.changpeng.myi18n.domain.runtime.service.locale.ILocaleResolveService;
 import vip.changpeng.myi18n.domain.runtime.service.snapshot.ISnapshotManageService;
 
@@ -33,6 +34,8 @@ public class TransformCaseImpl implements ITransformCase {
     private int maxBodyBytes;
     @Value("${wrench.i18n.sidecar.transform.default-locale:zh-CN}")
     private String defaultLocale;
+    @Value("${wrench.i18n.sidecar.transform.emergency-locale:en-US}")
+    private String emergencyLocale;
 
     @Override
     public TransformResultDTO transform(TransformCommandDTO dto) {
@@ -56,6 +59,7 @@ public class TransformCaseImpl implements ITransformCase {
                 .acceptLanguage(source.getAcceptLanguage())
                 .routeDefaultLocale(source.getRouteDefaultLocale())
                 .globalDefaultLocale(defaultLocale)
+                .emergencyLocale(emergencyLocale)
                 .build();
         TransformResultVO result = transformService.transform(command);
         HeaderDeltaVO delta = result.getDelta() == null ? HeaderDeltaVO.empty() : result.getDelta();
@@ -84,8 +88,12 @@ public class TransformCaseImpl implements ITransformCase {
                 .acceptLanguage(acceptLanguage)
                 .routeDefaultLocale(routeDefaultLocale)
                 .globalDefaultLocale(defaultLocale)
+                .emergencyLocale(emergencyLocale)
                 .build();
         LocaleContextVO context = localeResolveService.resolve(command, snapshotManageService.current());
+        if (snapshotManageService.emergencyDisabled()) {
+            context = EmergencyFallbackPolicy.overrideLocale(context, command);
+        }
         return LocaleResolveResultDTO.builder()
                 .requested(context.getRequested())
                 .resolved(context.getResolved())

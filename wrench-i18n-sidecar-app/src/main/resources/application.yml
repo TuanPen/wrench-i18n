@@ -31,6 +31,7 @@ wrench:
         retention-versions: 5
       transform:
         default-locale: zh-CN # 无快照或无法协商时的兜底语言
+        emergency-locale: en-US # 应急总闸开启时统一渲染的目标语言
         job-timeout-ms: 30
         worker-threads: 0      # 0 = CPU * 2
       proxy:

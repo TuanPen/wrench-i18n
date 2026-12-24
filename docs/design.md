@@ -182,7 +182,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **`distribution.type=local`**（默认）：产物写 `local-dir` 目录，`DistributionController` 直接读文件流式返回。
 - **`distribution.type=s3`**（开源对象存储 MinIO 等 S3 兼容）：`SnapshotArtifactGatewayService` 以 S3 API 写入同结构的 key；`DistributionController` 从 S3 取流回给数据面（数据面只需 `base-url` + `X-Internal-Token`，不持有存储凭据）。若对象存储已做内网直出，也可把 `base-url` 直接指向它。
 - 内容寻址：`sha256` 使用 64 位十六进制（无 `sha256:` 前缀）；`blobs/{sha256}` 内容为 gzip 压缩的 JSON，分发响应 `Content-Type: application/gzip` + `X-Checksum: sha256:<hex>`，不设 `Content-Encoding`（由消费方解压）；发布只写新 `sha256`；旧版本保留 `retention-versions`（默认 5）且 ≥ 7 天。
-- 应急总闸：`i18n_active_pointer.emergency_disabled=1`，数据面下一轮轮询后全部 `SKIP`（不翻不改），不依赖发布新版本。
+- 应急总闸：`i18n_active_pointer.emergency_disabled=1`，数据面下一轮轮询后忽略请求语言与规则门禁，统一按 `transform.emergency-locale`（默认 `en-US`）渲染，缺词降级为可读 key，不返回原始 `$i18n{...}` 标记；不依赖发布新版本。
 - 分发接口：`GET /inner/v1/distribution/pointer|manifests/{version}|blobs/{sha256}`，需 `X-Internal-Token`（`I18N_INTERNAL_TOKEN` 环境变量注入）。
 
 ---
@@ -273,7 +273,8 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 **转换管线细节**
 
 - 语言协商顺序：`explicit`（query locale/lang 或 `X-I18n-Locale`）→ 用户偏好 → cookie（locale/lang）→ `Accept-Language`（按 q 降序）→ 旧 `language` 头 → 路由默认 → 全局默认；兼容 `CN→zh-CN`、`US→en-US`、`GB→en-GB` 等别名，回退链只包含匹配到的注册语言与默认语言。
-- 准入跳过：快照为空 `degraded`；应急总闸/请求 `X-I18n: off`/已带 `X-I18n-Applied`/body 为空/超 `body.max-bytes`/`Content-Encoding` 非 identity/非 JSON、非 text/plain/无命中规则 → `skip`。
+- 准入跳过：快照为空 `degraded`；请求 `X-I18n: off`/已带 `X-I18n-Applied`/body 为空/超 `body.max-bytes`/`Content-Encoding` 非 identity/非 JSON、非 text/plain/无命中规则 → `skip`。
+- 应急总闸开启时：强制语言协商结果为 `transform.emergency-locale`（默认 `en-US`，查找链仅该语言），规则未命中/跳过时按宽松 `TRANSLATE` 放行全部命名空间与内嵌标记，已命中规则保留字段映射/格式化；缺词输出可读 key，不泄露原始标记。
 - 标记扫描阶段先字节扫描；无标记且规则无字段映射/格式化 → `miss`，不进入 body 解析。
 - 渲染阶段只遍历一次 JSON：每个字符串值按「标记渲染 → 字段映射 → 字段格式化」处理；`BodyCodecPort` 以 token 级写回，原始数字字面量（`1.0`、大整数）、`null`、字段顺序保持不变；未命中时返回原字节。
 - 整值标记默认允许；内嵌标记仅对 `embeddedMarkerEnabled=true` 的命名空间生效；`$$i18n{` 还原为字面 `$i18n{`。

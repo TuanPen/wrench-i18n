@@ -79,7 +79,8 @@ public class RenderFilter {
             }
             MarkerTokenVO token = segment.getToken();
             String namespace = namespaceOf(token.getKey());
-            boolean embeddedAllowed = segment.isWholeValue()
+            boolean embeddedAllowed = session.isEmergencyDisabled()
+                    || segment.isWholeValue()
                     || session.getSnapshot().embeddedMarkerEnabled(namespace);
             if (!embeddedAllowed || !namespaceAllowed(session, namespace)) {
                 out.append(segment.getText());
