@@ -51,27 +51,29 @@
 ```
 wrench-i18n/
 ├── wrench-i18n-types            # Response<T>、ResponseCode、AppException
-├── wrench-i18n-domain           # shared + catalog + policy + release + runtime
 ├── wrench-i18n-api              # 协议常量（I18nProtocolConstants）、管理端/内部 DTO
-├── wrench-i18n-case             # 用例编排 cases.{catalog,policy,release,runtime}
-├── wrench-i18n-infrastructure   # adapter/{port,repository} · dao(+po) · gateway(+dto) · config
-├── wrench-i18n-trigger          # http/{admin,inner,distribution,proxy} · job
-├── wrench-i18n-sidecar-app      # 启动壳：数据面 + 代理壳（exclude DataSourceAutoConfiguration）
-└── docs/                        # design.md · sql/schema.sql · dev-ops/docker-compose.yml
+├── wrench-i18n-runtime          # 数据面运行时：domain.runtime/shared · cases.runtime · 快照缓存与分发 · inner/proxy/http.common · job · SidecarProperties
+├── wrench-i18n-domain           # 控制面领域：catalog + policy + release（复用 runtime 领域模型）
+├── wrench-i18n-case             # 控制面用例：cases.{catalog,policy,release}
+├── wrench-i18n-infrastructure   # 控制面适配：adapter/{port,repository} · dao(+po) · gateway · config（ControlProperties）
+├── wrench-i18n-trigger          # 控制面入口：http/{admin,distribution}
+├── wrench-i18n-sidecar-app      # 数据面启动壳（只依赖 runtime）
+└── docs/                        # design.md · runbook.md · sql/schema.sql · dev-ops/docker-compose.yml
 ```
 
-依赖规则：`app → trigger → api → case → domain → types`；`infrastructure → domain`；`domain` 不依赖基础设施/Web/ORM/JSON 库。`gateway-hook → api`（+ JDK HttpClient，网关依赖 optional），不依赖 `domain`/`case`/`sidecar`。两个 app 共用同一批 jar，靠**组件扫描边界**隔离 Bean（sidecar 只扫描 `trigger.http.inner`、`trigger.http.proxy`、`SnapshotPollJob`、`cases.runtime`、`domain.runtime`、`domain.shared`、数据面适配器与配置）。
+依赖规则：`sidecar-app → runtime → api/types`；控制面 `trigger → case → domain → runtime`，`infrastructure → domain/runtime`；`runtime` 不依赖控制面、MyBatis、MySQL、MinIO；`domain` 不依赖基础设施/Web/ORM/JSON 库。`gateway-hook → api`（+ JDK HttpClient，网关依赖 optional），不依赖 `domain`/`case`/`runtime`/`sidecar`。控制面与数据面在**编译期分模块**：sidecar 类路径仅含 `runtime/types/api`，控制面 Bean 不在其类路径中。
 
 **关键包布局**
 
 | 模块 | 包（自 `vip.changpeng.myi18n` 起） |
 |---|---|
 | types | `types.common` / `types.enums` / `types.exception` |
-| domain | `domain.shared.model.valobj`（`LocaleTagVO`、`MessageTemplateVO`、`PlaceholderSignatureVO`、`PlaceholderKindEnumVO`、`PluralRules`）；`domain.{catalog,policy,release,runtime}.{adapter.repository,adapter.port,model.aggregate,model.entity,model.valobj,service}` |
 | api | `api.constant.I18nProtocolConstants`；`api.dto.admin` / `api.dto.inner`（DTO 全以 `DTO` 结尾） |
-| case | `cases.{catalog,policy,release,runtime}` + `impl.{Xxx}CaseImpl` |
-| infrastructure | `infrastructure.adapter.{port,repository}` / `dao` / `dao.po` / `gateway` / `gateway.dto` / `config` |
-| trigger | `trigger.http.{admin,inner,distribution,proxy}` / `trigger.job` |
+| runtime | `domain.runtime.*`、`domain.shared.*`、`domain.catalog.model.valobj.MissingPolicyEnumVO`、规则/映射/快照模型、`cases.runtime.*`、`infrastructure.adapter.{port,repository}.runtime`、`infrastructure.gateway.runtime`、`infrastructure.config.SidecarProperties`、`trigger.http.{inner,proxy,common}`、`trigger.job.*` |
+| domain | `domain.{catalog,policy,release}.{adapter.repository,adapter.port,model.aggregate,model.entity,model.valobj,service}` |
+| case | `cases.{catalog,policy,release}` + `impl.{Xxx}CaseImpl` |
+| infrastructure | 控制面：`infrastructure.adapter.{port,repository}.control`、`dao`、`dao.po`、`gateway.control`、`config.ControlProperties`、`mybatis/mapper` |
+| trigger | 控制面：`trigger.http.{admin,distribution}` |
 
 **命名**：领域服务 `I{Xxx}Service`/`{Xxx}ServiceImpl`；仓储 `I{Xxx}Repository`/`{Xxx}Repository`（无 Impl）；端口 `I{Xxx}Port`/`{Xxx}Port`；用例 `I{Xxx}Case`/`{Xxx}CaseImpl`；DAO/PO `I{Xxx}Dao`/`{Xxx}PO`。
 
@@ -394,7 +396,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **可观测性**：控制台与数据面接入 Actuator + Micrometer Prometheus，提供转换判定/耗时/缺词、快照就绪/版本/刷新结果指标。
 - **运营闭环**：词条 CSV/JSON 导入导出、批量审校/废弃/按语言复制译文、版本差异接口与控制台对比弹窗、缺失词条数据面聚合上报与控制台看板；控制台默认开启 `require-reviewed`。
 - **转换模拟器（PM-4）**：数据面新增 `POST /inner/v1/simulate` 复用转换管线并输出规则/词条/映射/格式化诊断；控制台 `/api/v1/admin/simulate` 调用数据面并持久化调试样例（`i18n_simulate_sample`），页面展示最终 body 与诊断信息。
-- **范围说明**：本阶段未拆 runtime/control 模块（AR-4），留待后续。
+- **范围说明**：本阶段未拆 runtime/control 模块（AR-4），后续已于 §23 完成。
 
 ---
 
@@ -418,3 +420,13 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **缺失词条补录**：缺失词条页支持一键跳转词条页并预填命名空间/模块/词条名，打开新增弹窗。
 - **操作人修复**：`ConsoleOperatorFilter` 顺序调整到 Spring Security 过滤器链之后（`@Order(0)`），修复未显式传 `X-Operator` 时审计操作人为空/默认值的问题。
 - **数据库迁移**：控制台新增 `V3__release_approval_and_emergency.sql`（指针应急字段、审批表、发布审批按钮权限）。
+
+---
+
+## 23. 运行时与控制面拆库（AR-4，2026-12-24）
+
+- 新增 `wrench-i18n-runtime` 模块，承载数据面运行所需全部代码：`domain.runtime.*`、`domain.shared.*`、运行时依赖的规则/映射/快照模型（`MissingPolicyEnumVO`、`MappingSetAggregate`、`RuleSetAggregate`、`RuleEntity`、`MappingEntryEntity`、规则/映射 valobj、`SnapshotManifestVO`、`ShardRefVO`、`ArtifactRefVO`）、`cases.runtime.*`、`infrastructure.adapter.{port,repository}.runtime`、`infrastructure.gateway.runtime`、`SidecarProperties`、`trigger.http.{inner,proxy,common}`、`trigger.job.*`。包名保持不变。
+- 控制面保留在原模块（`domain/case/infrastructure/trigger` 中的 catalog/policy/release + admin/distribution + `ControlProperties` + DAO/MyBatis/MySQL/MinIO），统一依赖 `runtime`，由控制台项目装配；未单独新建 `wrench-i18n-control` 聚合模块（控制面原本就是这 4 个库，避免多余壳模块）。
+- `sidecar-app` 只依赖 `wrench-i18n-runtime`，不再传递 MyBatis、MySQL 驱动、MinIO、Spring Security 与控制面类；`SidecarApplication` 直接扫描 `vip.changpeng.myi18n`（类路径内只有运行时 Bean），去掉 DataSource/MyBatis 排除项。
+- 启动壳不再需要按包名手工隔离；数据面 fat jar 从约 46MB 降至约 27MB，`BOOT-INF/lib` 仅含 `runtime/types/api`。
+- 验证：组件 `mvn clean install` 89 个单测全部通过；控制台 `mvn package` 成功；控制台 Testcontainers 端到端测试通过；独立启动数据面 jar 验证健康检查、无快照 degraded 清洗、`/api/v1/admin/**` 返回 404。

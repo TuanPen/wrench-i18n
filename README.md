@@ -20,24 +20,25 @@
 
 ## 与管理控制台的关系
 
-管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于 `D:/IdeaProjects/wrench-i18n-console`，前端和后台都在那个工程里，通过 Maven 依赖引入本组件的核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。本仓库不包含任何控制台模块，也不单独提供控制面启动壳，保持纯组件定位：**核心库、数据面、网关薄钩子都不依赖控制台**；管理 API、发布/回滚与分发接口的实现仍在核心库（`trigger.http.admin/distribution` + `cases`/`domain`/`infrastructure`），由控制台进程装配启动。
+管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于 `D:/IdeaProjects/wrench-i18n-console`，前端和后台都在那个工程里，通过 Maven 依赖引入本组件的控制面库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`，传递依赖 `wrench-i18n-runtime`）。本仓库不包含任何控制台模块，也不单独提供控制面启动壳，保持纯组件定位：**核心库、数据面、网关薄钩子都不依赖控制台**；管理 API、发布/回滚与分发接口的实现仍在控制面库（`trigger.http.admin/distribution` + `cases`/`domain`/`infrastructure`），由控制台进程装配启动。
 
 ## 模块
 
 ```
 wrench-i18n/
 ├── wrench-i18n-types            # 统一响应、响应码、业务异常
-├── wrench-i18n-domain           # shared · catalog · policy · release · runtime
 ├── wrench-i18n-api              # 协议常量、DTO
-├── wrench-i18n-case             # 用例编排
-├── wrench-i18n-infrastructure   # adapter/{port,repository} · dao(+po) · gateway(+dto) · config
-├── wrench-i18n-trigger          # http/{admin,inner,distribution,proxy} · job
-├── wrench-i18n-sidecar-app      # 启动壳：数据面 + 代理壳 :18080
+├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存/分发 · inner/proxy 接口与任务
+├── wrench-i18n-domain           # 控制面领域：catalog · policy · release（复用 runtime 的模型与共享内核）
+├── wrench-i18n-case             # 控制面用例：catalog · policy · release
+├── wrench-i18n-infrastructure   # 控制面适配：dao(+po) · mapper · adapter · gateway · config
+├── wrench-i18n-trigger          # 控制面入口：http/{admin,distribution}
+├── wrench-i18n-sidecar-app      # 数据面启动壳（只依赖 runtime）:18080
 ├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（hook-core + 过滤器 + 自动装配）
 └── docs/                        # design.md · runbook.md · sql/ · dev-ops/
 ```
 
-依赖方向：`app → trigger → api → case → domain → types`，`infrastructure → domain`；`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `api`（协议常量/DTO）+ JDK `HttpClient`，不依赖 `domain`/`case`/`sidecar`。
+依赖方向：`sidecar-app → runtime → api/types`；控制面 `trigger → case → domain → runtime`，`infrastructure → domain/runtime`；`runtime` 不依赖 MyBatis/MySQL/MinIO/控制面，`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `api`（协议常量/DTO）+ JDK `HttpClient`，不依赖 `domain`/`case`/`runtime`/`sidecar`。
 
 ## 快速开始
 
@@ -171,7 +172,7 @@ wrench:
 ## 交付与运维
 
 - 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
-- 工程化脚本：`scripts/e2e-smoke.sh`（主链路冒烟，14 项，含 gzip 响应）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
+- 数据面包体：只含 `runtime/types/api` 与 Web/Actuator，不再包含控制面、MyBatis、MySQL、MinIO（fat jar 约 27MB，较拆分前 46MB 下降）；编排脚本：`scripts/e2e-smoke.sh`（主链路冒烟，14 项，含 gzip 响应）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
 - 私服与集成测试：核心库发布到 Nexus/Artifactory 与凭据配置见 [`docs/private-maven-repo.md`](docs/private-maven-repo.md)；控制台 Testcontainers E2E（MySQL + Redis + 数据面同步/转换/热更新/回滚/应急/权限）位于控制台仓库 `ConsoleSidecarE2ETest`；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
 - Spring Cloud Gateway 薄钩子演示项目：`D:/IdeaProjects/wrench-i18n-scg-demo`。

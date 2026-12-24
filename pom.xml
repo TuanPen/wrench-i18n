@@ -20,8 +20,9 @@
 
     <modules>
         <module>wrench-i18n-types</module>
-        <module>wrench-i18n-domain</module>
         <module>wrench-i18n-api</module>
+        <module>wrench-i18n-runtime</module>
+        <module>wrench-i18n-domain</module>
         <module>wrench-i18n-case</module>
         <module>wrench-i18n-infrastructure</module>
         <module>wrench-i18n-trigger</module>
@@ -57,6 +58,11 @@
             <dependency>
                 <groupId>vip.changpeng</groupId>
                 <artifactId>wrench-i18n-types</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>vip.changpeng</groupId>
+                <artifactId>wrench-i18n-runtime</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -18,29 +18,10 @@
     </properties>
 
     <dependencies>
+        <!-- 数据面只依赖运行时模块，不引入控制面/MyBatis/MySQL/MinIO -->
         <dependency>
             <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-types</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-domain</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-case</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-infrastructure</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-trigger</artifactId>
+            <artifactId>wrench-i18n-runtime</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

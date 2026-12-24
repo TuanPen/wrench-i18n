@@ -101,7 +101,7 @@
 | PM-6 | ⬜ 未开始 | 翻译协作（术语库、翻译记忆、机翻接口、审校任务分配） |
 | PM-7 | ⬜ 未开始 | 多 scope 发布（品牌/租户独立发布与绑定策略） |
 | PM-8 | ⬜ 未开始 | 使用侧 SDK / key 常量生成与 CI 静态校验 |
-| AR-4 | ⬜ 未开始 | 拆分 `wrench-i18n-runtime` / `wrench-i18n-control`，收敛 sidecar 依赖与镜像体积 |
+| AR-4 | ✅ 已完成 | 新增 `wrench-i18n-runtime`（domain.runtime/shared + 运行时模型 + cases.runtime + 运行时适配/接口/任务/配置），控制面四库（domain/case/infrastructure/trigger）依赖 runtime 并由控制台装配；sidecar 仅依赖 runtime，fat jar 46MB→约 27MB，`BOOT-INF/lib` 无 MyBatis/MySQL/MinIO 与控制面类；控制台 E2E 与独立数据面启动验证通过（见 design §23） |
 | AR-5 | ✅ 已完成 | 控制台启动检查 `distribution.type`：local 模式打印单实例/共享目录警示，`I18N_DISTRIBUTION_STRICT=true` 时拒绝启动；runbook/README 补充多实例约束 |
 | AR-6 | ✅ 已完成 | 控制台接入 Flyway（`V1__baseline.sql` + `V2__phase1_improvements.sql`，`baseline-on-migrate` 兼容已有库）；空库 V1→V2 实测通过，已有库自动 baseline→V2 实测通过；删除控制台 `sql/` 与组件重复表结构，仅保留来源指引；compose 与文档同步 |
 | AR-7 | ✅ 已完成 | 组件 76 个单测；控制台 Testcontainers 集成 E2E（`ConsoleSidecarE2ETest`，MySQL+Redis+进程内数据面，覆盖权限/发布/分发/同步/转换/热更新/回滚/应急/审计，实测通过）；两端 CI（测试/打包/镜像/SBOM）与发布流水线（`v*` tag 发布组件到私服、推送数据面/控制台镜像到 GHCR）；`scripts/e2e-smoke.sh`、`scripts/load-test.mjs` 与 `docs/load-baseline.md`；私服发布与消费文档 `docs/private-maven-repo.md`。生产规格独立压测机基线归入 AR-9 |

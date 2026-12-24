@@ -1,10 +1,10 @@
 # 发布到私服与私有依赖消费
 
-本仓库核心库（`wrench-i18n-types`、`domain`、`api`、`case`、`infrastructure`、`trigger`、`gateway-hook`）可发布到 Nexus/Artifactory 等 Maven 私服；控制台与业务服务通过私服依赖，无需本地 `mvn install` 组件仓库。
+本仓库核心库（`wrench-i18n-types`、`api`、`runtime`、`domain`、`case`、`infrastructure`、`trigger`、`gateway-hook`）可发布到 Nexus/Artifactory 等 Maven 私服；控制台与业务服务通过私服依赖，无需本地 `mvn install` 组件仓库。
 
 ## 1. 发布内容
 
-- 发布：父 POM、6 个核心库、`wrench-i18n-gateway-hook`；同时自动附加 `-sources.jar`（根 POM 配置 `maven-source-plugin`）。
+- 发布：父 POM、7 个核心库（含 `wrench-i18n-runtime`）、`wrench-i18n-gateway-hook`；同时自动附加 `-sources.jar`（根 POM 配置 `maven-source-plugin`）。控制台显式依赖的 6 个库会传递拉取 `runtime`。
 - 不发布：`wrench-i18n-sidecar-app`（可执行 fat jar，已设置 `maven.deploy.skip=true`），通过镜像/构建包交付。
 
 ## 2. 私服凭据配置

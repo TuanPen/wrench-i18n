@@ -18,6 +18,11 @@
             <groupId>vip.changpeng</groupId>
             <artifactId>wrench-i18n-types</artifactId>
         </dependency>
+        <!-- 控制面复用运行时领域模型（快照清单、规则/映射模型、共享内核） -->
+        <dependency>
+            <groupId>vip.changpeng</groupId>
+            <artifactId>wrench-i18n-runtime</artifactId>
+        </dependency>
         <!-- 仅用于 @Service/@Component 装配与 @Resource 注入；领域不依赖 Web/ORM/JSON 库 -->
         <dependency>
             <groupId>org.springframework</groupId>
