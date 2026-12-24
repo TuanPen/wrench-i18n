@@ -120,7 +120,7 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
                     touchSuccess(null);
                     return;
                 }
-                if (current != null && current.getVersion() == version) {
+                if (sameSnapshot(current, manifestChecksum, version, pointer.getManifestChecksum())) {
                     this.emergencyDisabled = emergency;
                     cacheRepository.writePointer(pointer);
                     touchSuccess(pointer.getManifestChecksum());
@@ -295,6 +295,18 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
         if (checksum != null) {
             this.manifestChecksum = checksum;
         }
+    }
+
+    static boolean sameSnapshot(CompiledSnapshotAggregate current, String currentChecksum, long version,
+                                String pointerChecksum) {
+        if (current == null || current.getVersion() != version) {
+            return false;
+        }
+        if (pointerChecksum == null || pointerChecksum.isBlank()) {
+            return true;
+        }
+        return currentChecksum != null && !currentChecksum.isBlank()
+                && stripPrefix(currentChecksum).equalsIgnoreCase(stripPrefix(pointerChecksum));
     }
 
     private static String stripPrefix(String checksum) {
