@@ -14,7 +14,7 @@
 - 接入：翻译代理壳与 Spring Cloud Gateway 薄钩子（有界缓冲、超时、熔断、失败透传）；演示网关 + 上游端到端通过。
 - 热更新：发布、回滚、应急总闸均在一个轮询周期（约 10–15s）内自动生效，无需重启。
 - 应急总闸：开启后忽略请求语言与规则门禁，统一按 `wrench.i18n.sidecar.transform.emergency-locale`（默认 `en-US`）渲染，不返回 `$i18n{...}` 原始标记。
-- 质量：组件 65 个单元测试通过；控制台前端生产构建通过；全链路手工冒烟通过。
+- 质量：组件 76 个单元测试通过；控制台前端生产构建通过；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 13 项冒烟通过；压测基线见 `docs/load-baseline.md`。
 
 ---
 
@@ -102,11 +102,11 @@
 | PM-7 | ⬜ 未开始 | 多 scope 发布（品牌/租户独立发布与绑定策略） |
 | PM-8 | ⬜ 未开始 | 使用侧 SDK / key 常量生成与 CI 静态校验 |
 | AR-4 | ⬜ 未开始 | 拆分 `wrench-i18n-runtime` / `wrench-i18n-control`，收敛 sidecar 依赖与镜像体积 |
-| AR-5 | ⬜ 未开始 | `local` 分发多实例启动校验/告警与共享存储约束 |
-| AR-6 | ⬜ 未开始 | Flyway/Liquibase 数据库迁移，去除两份表结构手工同步 |
-| AR-7 | ⚠️ 部分完成 | 单测已扩充至 76 个；**剩余**：Testcontainers E2E、CI 流水线、私服依赖与镜像发布、SBOM、加载压测 |
+| AR-5 | ✅ 已完成 | 控制台启动检查 `distribution.type`：local 模式打印单实例/共享目录警示，`I18N_DISTRIBUTION_STRICT=true` 时拒绝启动；runbook/README 补充多实例约束 |
+| AR-6 | ✅ 已完成 | 控制台接入 Flyway（`V1__baseline.sql` + `V2__phase1_improvements.sql`，`baseline-on-migrate` 兼容已有库）；空库 V1→V2 实测通过，已有库自动 baseline→V2 实测通过；删除控制台 `sql/` 与组件重复表结构，仅保留来源指引；compose 与文档同步 |
+| AR-7 | ⚠️ 部分完成 | 单测已扩充至 76 个；新增两端 GitHub Actions CI（测试/打包/镜像/Trivy SBOM）、`scripts/e2e-smoke.sh`（13 项，实测通过）、`scripts/load-test.mjs` 与 `docs/load-baseline.md`。**剩余**：Testcontainers 集成 E2E、私服依赖与镜像仓库发布、生产规格压测 |
 | AR-8 | ⬜ 未开始 | `index.preload-*` 启动预热；无快照 `degraded` 时清洗 `$i18n{}` 标记兜底 |
-| AR-9 | ⬜ 未开始 | 压缩响应处理/网关压缩顺序指引、轻量 JSON 重写或本地 SDK 评估、吞吐/P99 压测基线 |
+| AR-9 | ⚠️ 部分完成 | 已补开发机吞吐/P99 基线（`docs/load-baseline.md`）。**剩余**：压缩响应处理/网关压缩顺序指引、轻量 JSON 重写或本地 SDK 评估、生产环境独立压测机基线 |
 
 > 说明：PM-2、PM-5、AR-2、AR-3 的主体已落地，表中已单列剩余子项；清单以本节为准。
 

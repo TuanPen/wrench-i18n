@@ -210,7 +210,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 10. 数据库
 
-11 张表见 `docs/sql/schema.sql`：`i18n_locale`、`i18n_namespace`、`i18n_key`、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`。Mapper XML 位于 `wrench-i18n-infrastructure/src/main/resources/mybatis/mapper/`。
+迁移脚本唯一维护源在独立控制台项目 `wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`（`V1__baseline.sql` 为控制台基础表 + 国际化 13 张表 + 初始菜单/角色，`V2__phase1_improvements.sql` 起为增量），控制台启动时由 Flyway 自动迁移（已有库自动 baseline 后执行增量）；组件 `docs/sql/schema.sql` 仅保留指引。国际化为 `i18n_locale`、`i18n_namespace`、`i18n_key`、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`、`i18n_missing_key_stat`、`i18n_simulate_sample` 共 13 张表。Mapper XML 位于 `wrench-i18n-infrastructure/src/main/resources/mybatis/mapper/`。
 
 ---
 
@@ -226,7 +226,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 | 里程碑 | 状态 | 内容 / 退出标准 |
 |---|---|---|
-| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`、启动壳、`docs/sql/schema.sql`、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO）；控制面启动壳后于 §19 移除 |
+| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`、启动壳、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO）、`docs/sql/schema.sql` 初始表结构；控制面启动壳后于 §19 移除，表结构维护源后迁至控制台 Flyway（§21） |
 | **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 6 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
 | **M2 数据面闭环** | ✅ 已完成 | runtime 模型与服务（语言协商/规则判定/标记方言/字段映射/格式/6 段过滤器）、快照同步与本地磁盘缓存、分片惰性加载与 LRU、`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、轮询任务。冒烟：en-US/zh-CN 复数渲染、枚举映射、日期格式化、无标记 miss、未命中/关闭/已翻/压缩 skip、在线发布新版本自动切、应急总闸、回滚旧版、离线缓存启动、无快照 degraded 透传 |
 | **M3 代理接入** | ✅ 已完成 | 代理路由配置与最长前缀匹配、`ProxyController` 转发 + 回程转换 + 流式/超限透传、错误码 404/413/502/504、控制面/数据面扫描隔离。冒烟：en-US/zh-CN 命中、POST 请求体与头过滤、超限/HTML/SSE/gzip/已翻/关闭透传、404/502/504、上游 500 透传 |
@@ -395,3 +395,11 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **运营闭环**：词条 CSV/JSON 导入导出、批量审校/废弃/按语言复制译文、版本差异接口与控制台对比弹窗、缺失词条数据面聚合上报与控制台看板；控制台默认开启 `require-reviewed`。
 - **转换模拟器（PM-4）**：数据面新增 `POST /inner/v1/simulate` 复用转换管线并输出规则/词条/映射/格式化诊断；控制台 `/api/v1/admin/simulate` 调用数据面并持久化调试样例（`i18n_simulate_sample`），页面展示最终 body 与诊断信息。
 - **范围说明**：本阶段未拆 runtime/control 模块、未引入数据库迁移工具、未做多实例分发约束启动检查，留待第二阶段。
+
+---
+
+## 21. 工程化底座（AR-5 / AR-6 / AR-7，2026-12-24）
+
+- **AR-5 多实例分发约束**：控制台启动检查 `distribution.type`；`local` 模式打印单实例/共享目录警示，设置 `I18N_DISTRIBUTION_STRICT=true` 时直接拒绝启动（多实例强制 s3 或共享卷）；runbook/README 补充部署约束。
+- **AR-6 数据库迁移**：控制台引入 Flyway（`flyway-core` + `flyway-mysql`），唯一迁移源 `wrench-i18n-console-admin/src/main/resources/db/migration`：`V1__baseline.sql`（控制台表 + 国际化 13 张表 + 初始菜单/角色）、`V2__phase1_improvements.sql`（缺词统计、模拟样例、菜单角色更新）；`baseline-on-migrate=true` 兼容已有库（自动 baseline 到 V1 后执行增量），空库自动 V1→最新；删除控制台 `sql/` 重复脚本，组件 `docs/sql/schema.sql` 改为来源指引，compose 不再挂载 SQL。
+- **AR-7 测试与交付**：两个仓库新增 GitHub Actions `ci.yml`（单测/打包、控制台前端构建、镜像构建、Trivy CycloneDX SBOM）；新增 `scripts/e2e-smoke.sh`（13 项主链路冒烟，已实测通过）与 `scripts/load-test.mjs`（16 并发基线：328 req/s、P99 269ms，见 `docs/load-baseline.md`）。Testcontainers 集成测试与镜像发布到镜像仓库/私服 Maven 留待后续。

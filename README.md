@@ -16,7 +16,7 @@
 | 失败策略 | 翻译侧任何异常一律原样透传；生产不泄露原始标记；应急总闸开启后统一按默认语言（`en-US`）渲染并秒级生效 |
 | 旧项目 | 全新设计，不兼容旧 myi18n 的标记、旧语言头与旧表；统一使用 `$i18n{namespace.module.name}` 与 BCP 47 语言标签 |
 
-完整设计见 [`docs/design.md`](docs/design.md)，表结构见 [`docs/sql/schema.sql`](docs/sql/schema.sql)。
+完整设计见 [`docs/design.md`](docs/design.md)，表结构由独立控制台项目的 Flyway 迁移脚本统一维护（`wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`），本仓库 `docs/sql/schema.sql` 仅保留指引。
 
 ## 与管理控制台的关系
 
@@ -169,14 +169,16 @@ wrench:
 ## 交付与运维
 
 - 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
+- 工程化脚本：`scripts/e2e-smoke.sh`（主链路冒烟，13 项）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
 - Spring Cloud Gateway 薄钩子演示项目：`D:/IdeaProjects/wrench-i18n-scg-demo`。
 
 ## 文档
 
 - [设计说明（B 方案 · DDD）](docs/design.md)
-- [数据库表结构](docs/sql/schema.sql)
+- [数据库表结构说明（唯一维护源为控制台 Flyway 迁移）](docs/sql/schema.sql)
 - [本地依赖 compose（MySQL + MinIO）](docs/dev-ops/docker-compose.yml)
+- [压测基线](docs/load-baseline.md)
 - [运维手册（Runbook）](docs/runbook.md)
 
 ## 相关项目

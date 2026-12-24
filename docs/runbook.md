@@ -6,11 +6,13 @@
 |---|---|---|---|
 | 控制台（独立项目 `wrench-i18n-console`） | 8080 | MySQL 8、Redis；本地目录或 S3 兼容存储（可选） | 控制面：控制台页面 + 管理 API、在线配置、发布/回滚、快照产物分发；挂了不影响线上翻译 |
 | `wrench-i18n-sidecar-app` | 18080（默认仅 `127.0.0.1`） | 控制面分发接口（仅同步快照时访问） | 数据面：`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、代理入口 `/**` |
-| MySQL | 3306 | — | 控制台库 `wrench_i18n_console`（控制台表 + 国际化 11 张表同库），只被控制台访问；初始化脚本见控制台项目 `sql/`（纯国际化表参考 `docs/sql/schema.sql`） |
+| MySQL | 3306 | — | 控制台库 `wrench_i18n_console`（控制台表 + 国际化 13 张表同库），只被控制台访问；表结构与种子由控制台 Flyway 启动时自动迁移（唯一维护源 `wrench-i18n-console/.../db/migration`） |
 | Redis | 6379 | — | 仅控制台登录令牌与缓存使用，数据面不访问 |
 | 分发存储 | — | 本地磁盘 `distribution.local-dir` 或 MinIO/S3 | 只被控制台写入与读取；数据面不直接访问 |
 
 数据面按网关路由接入，至少部署 2 个实例（或进程守护）：数据面挂了会让指向它的路由不可用；控制面挂了只影响改配置。
+
+> 控制台多实例部署约束：`distribution.type=local` 时产物写在控制台本机目录，多副本且目录不共享会出现分发 404；多实例请使用 `distribution.type=s3`（MinIO/S3）并设置 `I18N_DISTRIBUTION_STRICT=true` 强制校验。单实例或共享卷模式可保持 `local`。
 
 ## 2. 构建与镜像
 
@@ -34,7 +36,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_USER` / `MYSQL_PASSWORD` | `localhost` / `3306` / `root` / `root` | 控制台数据源（库名 `wrench_i18n_console`） |
 | `I18N_INTERNAL_TOKEN` | 空 | 分发接口 `X-Internal-Token` 校验；生产必须设置 |
 | `I18N_ADMIN_TOKEN` | 空 | 预留管理令牌配置；`/api/v1/admin/**` 由控制台登录鉴权保护 |
-| `I18N_DISTRIBUTION_TYPE` / `wrench.i18n.control.distribution.type` | `local` | `local` 或 `s3` |
+| `wrench.i18n.control.distribution.type` / `local-dir` / `strict` | `local` / `./data/distribution` / `false` | `local` 或 `s3`；`strict=true` 时 local 模式拒绝启动；local 启动会打印单实例/共享卷警示 |
 | `wrench.i18n.control.distribution.local-dir` | `./data/distribution` | `local` 模式产物目录（需持久化/备份） |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` / `MINIO_REGION` | `http://127.0.0.1:9000` 等 | `s3` 模式使用 |
 | `wrench.i18n.control.release.default-locale` | `zh-CN` | 默认语言 |
@@ -102,7 +104,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 
 ## 4. 首次部署顺序
 
-1. 在独立控制台项目 `wrench-i18n-console` 中创建 MySQL 库并按顺序执行其 `sql/` 下脚本（控制台基础表 + 国际化表 + 菜单）。
+1. 准备 MySQL 空库 `wrench_i18n_console`（及 Redis），启动控制台后由 Flyway 自动执行迁移（空库 V1→最新；已有库自动 baseline 到 V1 后执行增量；可用 `FLYWAY_ENABLED=false` 关闭）。
 2. 启动控制台（默认 8080）并登录，进入「国际化」菜单确认管理接口正常。
 3. 配置命名空间、语言、词条、规则、映射集。
 4. `POST /api/v1/admin/releases/validate` 通过后 `POST /api/v1/admin/releases/publish`。
@@ -191,6 +193,8 @@ curl -s http://127.0.0.1:8080/actuator/prometheus | grep -E "jvm_|http_server"
 
 - **必须备份**：控制台 MySQL `wrench_i18n_console`（控制台表 + 国际化配置与发布元数据）；`local-dir` 产物目录（或 S3 bucket）。产物也可通过重新发布重建，但会生成新版本号。
 - **可不备份**：数据面 `data-dir`（本地缓存，可从控制面重新拉取）。
+- **迁移与升级**：表结构由控制台 Flyway 自动迁移（唯一迁移源 `wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`）；升级时先备份 MySQL，再启动新版本控制台；禁止手工改 `flyway_schema_history`，新增表结构只能追加 `V{n}__*.sql`。
+- **回归验证**：发布前可执行 `bash scripts/e2e-smoke.sh`（主链路 13 项冒烟）与 `node scripts/load-test.mjs`（压测基线对比 `docs/load-baseline.md`）。
 - 恢复顺序：MySQL → 产物目录（或重新发布）→ 启动控制面 → 启动数据面 → 检查 `/status` 版本与 `ready`。
 - 发布前建议在测试环境执行 `validate`；生产避免高并发发布（指针 CAS 冲突会失败，不会破坏当前生效版本）。
 

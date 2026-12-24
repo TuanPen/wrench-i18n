@@ -1,5 +1,5 @@
 # 本地依赖环境（MySQL 8 + MinIO），供组件开发/冒烟使用。
-# 完整控制台环境（MySQL + Redis 与全部初始化脚本）见独立控制台项目的 docker-compose.yml。
+# 完整控制台环境（MySQL + Redis，表结构由控制台启动时 Flyway 自动迁移）见独立控制台项目的 docker-compose.yml。
 # MinIO 仅在分发存储 distribution.type=s3 时需要；起步用 local 目录可以只起 mysql：
 #   docker compose up -d mysql
 
@@ -18,7 +18,6 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
     volumes:
       - ./mysql-data:/var/lib/mysql
-      - ../sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
 
   # 开源对象存储（S3 兼容），用于快照产物存储；控制台通过 distribution.type=s3 接入
   minio:
