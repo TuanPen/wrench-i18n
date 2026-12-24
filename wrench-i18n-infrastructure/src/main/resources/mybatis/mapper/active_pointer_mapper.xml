@@ -20,6 +20,8 @@
     <update id="updateEmergency">
         update i18n_active_pointer
         set emergency_disabled = #{disabled},
+            emergency_reason = #{reason},
+            emergency_until = #{until},
             row_version = row_version + 1,
             updated_by = #{operator},
             update_time = now(3)

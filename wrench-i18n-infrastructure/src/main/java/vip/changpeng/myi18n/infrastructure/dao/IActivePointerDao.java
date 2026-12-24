@@ -16,5 +16,7 @@ public interface IActivePointerDao {
 
     int updateEmergency(@Param("scope") String scope,
                         @Param("disabled") int disabled,
+                        @Param("reason") String reason,
+                        @Param("until") java.time.LocalDateTime until,
                         @Param("operator") String operator);
 }

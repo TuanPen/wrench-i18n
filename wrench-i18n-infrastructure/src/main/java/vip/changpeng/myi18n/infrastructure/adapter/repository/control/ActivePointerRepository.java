@@ -26,6 +26,8 @@ public class ActivePointerRepository implements IActivePointerRepository {
                 .activeVersion(po.getActiveVersion() == null ? 0L : po.getActiveVersion())
                 .previousVersion(po.getPreviousVersion())
                 .emergencyDisabled(po.getEmergencyDisabled() != null && po.getEmergencyDisabled() == 1)
+                .emergencyReason(po.getEmergencyReason())
+                .emergencyUntil(po.getEmergencyUntil())
                 .rowVersion(po.getRowVersion() == null ? 0 : po.getRowVersion())
                 .updatedBy(po.getUpdatedBy())
                 .updateTime(po.getUpdateTime())
@@ -38,7 +40,7 @@ public class ActivePointerRepository implements IActivePointerRepository {
     }
 
     @Override
-    public boolean setEmergency(String scope, boolean disabled, String operator) {
-        return activePointerDao.updateEmergency(scope, disabled ? 1 : 0, operator) > 0;
+    public boolean setEmergency(String scope, boolean disabled, String reason, java.time.LocalDateTime until, String operator) {
+        return activePointerDao.updateEmergency(scope, disabled ? 1 : 0, reason, until, operator) > 0;
     }
 }

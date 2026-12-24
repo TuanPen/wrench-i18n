@@ -17,6 +17,8 @@ public class ReleaseDiffDTO {
 
     private long fromVersion;
     private long toVersion;
+    /** true 表示 to 为当前草稿内容 */
+    private boolean draft;
     @Builder.Default
     private List<String> addedKeys = new ArrayList<>();
     @Builder.Default

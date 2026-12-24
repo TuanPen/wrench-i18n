@@ -108,13 +108,14 @@ wrench:
 | POST | `/keys/{id}/translations/{locale}/review`、`/keys/{id}/deprecate` | 审校 / 废弃 |
 | GET/PUT | `/rules` | 规则集读取 / 整表保存（顺序即优先级，遮蔽冲突拦截） |
 | GET/PUT/DELETE | `/mapping-sets` | 映射集（精确值，重复冲突拦截） |
-| POST | `/releases/validate`、`/releases/publish`、`/releases/{version}/rollback` | 校验 / 发布 / 回滚（指针 CAS） |
-| GET | `/releases`、`/releases/{version}`、`/releases/diff?from=&to=`、`/pointer`、`/audits` | 版本、版本差异、指针、审计查询 |
+| POST | `/releases/validate`、`/releases/publish`、`/releases/{version}/rollback?reason=...` | 校验 / 发布（审批开启时需 `approvalId`）/ 回滚（记录原因） |
+| GET | `/releases`、`/releases/{version}`、`/releases/diff?from=&to=`、`/releases/draft-diff?from=`、`/pointer`、`/pointer/status`、`/audits` | 版本、版本差异、草稿与生效版本差异、指针（`/pointer/status` 任意登录用户可读应急状态）、审计查询 |
+| GET/POST | `/releases/approvals`、`/releases/approvals/{id}/approve\|reject\|cancel` | 发布审批与定时发布（提交 `publishAt` 可选；审批需 `i18n:release:approve`，审批人不能与申请人相同） |
 | GET/POST | `/keys/export?format=csv\|json`、`/keys/import` | 词条导出/导入（CSV/JSON，multipart，`overwrite` 控制覆盖） |
 | POST | `/keys/batch/review`、`/keys/batch/deprecate`、`/keys/batch/copy-translations` | 批量审校、批量废弃、按语言复制译文 |
 | GET | `/missing-keys` | 线上缺失词条统计（按次数倒序） |
 | POST/GET/DELETE | `/simulate`、`/simulate/samples` | 转换模拟器（返回最终 body 与命中规则/词条/映射/格式化诊断）与调试样例管理 |
-| POST | `/pointer/emergency-disable?reason=...`、`/pointer/emergency-enable` | 应急总闸（开启必须填写原因，原因写入审计） |
+| POST | `/pointer/emergency-disable?reason=...&until=...`、`/pointer/emergency-enable` | 应急总闸（开启必须填写原因，可选 `until` 到期自动恢复，均写入审计） |
 
 权限与审计：管理接口按 `i18n:*` 权限串鉴权（控制台 `@ss.hasPermi` + 角色菜单）；控制台初始化脚本预置「国际化管理员/国际化编辑/国际化译员」三个角色，译员仅可维护与审校译文，编辑不能操作应急总闸；词条、译文、命名空间、语言、规则、映射、导入导出、发布/回滚/应急的全部写操作都会写入审计日志（操作人来自 `X-Operator`，控制台自动补登录用户名）。控制台默认开启 `require-reviewed=true`，存在未审校译文时发布会校验失败。
 

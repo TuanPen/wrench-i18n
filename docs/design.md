@@ -405,3 +405,16 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **AR-7 测试与交付**：两个仓库新增 GitHub Actions `ci.yml` 与 `release.yml`（`v*` tag 发布组件到私服、推送数据面/控制台镜像到 GHCR、Trivy CycloneDX SBOM）；控制台新增 Testcontainers 端到端集成测试 `ConsoleSidecarE2ETest`（MySQL+Redis+进程内数据面，覆盖权限、发布→分发→同步→转换、热更新、回滚、应急与审计）；组件根 POM 配置 `distributionManagement` 与源码包，控制台提供 `-Pprivate-repo` 私服依赖 profile（见 `docs/private-maven-repo.md`）；已保留 `scripts/e2e-smoke.sh` 与 `scripts/load-test.mjs` 基线。
 - **AR-8 预热与降级兜底**：`SnapshotSyncOptionsVO` 增加 `preloadNamespaces/preloadLocales`（Binder 绑定 `index.preload-*`），`CompiledSnapshotAggregate.preload` 在同步/缓存加载时预热匹配分片；无快照时 `DegradedFallbackFilter` 将有效 `$i18n{key}` 清洗为可读 key 再返回（`X-I18n-Status: degraded`），不泄露原始标记。
 - **AR-9 压缩与性能**：`HttpCompressionSupport` 提供 gzip/x-gzip/deflate 有界解压；代理与 SCG 钩子支持压缩响应解压后转换、成功移除 `Content-Encoding`、失败/超限原样透传；补充网关压缩顺序指引与轻量 JSON 重写/本地 SDK 评估（`docs/performance-evaluation.md`），并给出生产规格压测流程。
+
+---
+
+## 22. 发布流程与应急产品化（PM-2 / PM-5 / PM-3，2026-12-24）
+
+- **草稿 vs 生效版本 Diff**：`ReleaseCaseImpl` 按快照构建同一套回退/物化规则在内存构造草稿内容（不落盘），与生效版本产物比较；接口 `GET /api/v1/admin/releases/draft-diff`，前端「草稿对比」展示新增/删除词条、译文变化、规则与映射集变化。
+- **发布审批**：`wrench.i18n.control.release.require-approval`（默认 false，控制台 `I18N_REQUIRE_APPROVAL`）开启后发布必须传 `approvalId`；审批单落在新表 `i18n_release_approval`，记录申请时草稿指纹；审批通过/驳回/取消，审批人不能与申请人相同，审批权限串 `i18n:release:approve`（仅预置给国际化管理员）；发布时校验审批状态与当前草稿指纹，防审批后篡改内容。
+- **定时发布**：提交审批时可指定 `publishAt`；审批通过后 `schedule_status=SCHEDULED`，控制台维护任务 `ConsoleMaintenanceJob` 定时扫描到期审批单执行发布，成功标记 `USED/EXECUTED`，失败记录 `FAILED` 与错误原因并写审计。
+- **回滚原因**：回滚接口支持 `reason`，写入 `ROLLBACK` 审计记录；控制台回滚弹窗必填原因。
+- **应急产品化**：`i18n_active_pointer` 增加 `emergency_reason` / `emergency_until`；开启应急须填原因、可选到期时间；控制台维护任务到期自动关闭应急并写 `EMERGENCY_AUTO_ENABLE` 审计；前端全局顶部横幅显示应急原因、到期时间与剩余倒计时；`/pointer/status` 供任意登录用户读取应急状态。
+- **缺失词条补录**：缺失词条页支持一键跳转词条页并预填命名空间/模块/词条名，打开新增弹窗。
+- **操作人修复**：`ConsoleOperatorFilter` 顺序调整到 Spring Security 过滤器链之后（`@Order(0)`），修复未显式传 `X-Operator` 时审计操作人为空/默认值的问题。
+- **数据库迁移**：控制台新增 `V3__release_approval_and_emergency.sql`（指针应急字段、审批表、发布审批按钮权限）。

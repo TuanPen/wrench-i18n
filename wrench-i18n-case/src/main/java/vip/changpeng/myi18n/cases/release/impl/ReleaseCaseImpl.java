@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import vip.changpeng.myi18n.api.dto.admin.AuditResponseDTO;
 import vip.changpeng.myi18n.api.dto.admin.PointerResponseDTO;
+import vip.changpeng.myi18n.api.dto.admin.ReleaseApprovalResponseDTO;
 import vip.changpeng.myi18n.api.dto.admin.ReleaseDiffDTO;
 import vip.changpeng.myi18n.api.dto.admin.ReleaseResponseDTO;
 import vip.changpeng.myi18n.api.dto.admin.TranslationChangeDTO;
@@ -14,15 +15,26 @@ import vip.changpeng.myi18n.cases.release.IReleaseCase;
 import vip.changpeng.myi18n.domain.catalog.adapter.repository.IKeyRepository;
 import vip.changpeng.myi18n.domain.catalog.adapter.repository.ILocaleRegistryRepository;
 import vip.changpeng.myi18n.domain.catalog.adapter.repository.INamespaceRepository;
+import vip.changpeng.myi18n.domain.catalog.model.aggregate.KeyAggregate;
+import vip.changpeng.myi18n.domain.catalog.model.aggregate.LocaleRegistryAggregate;
+import vip.changpeng.myi18n.domain.catalog.model.aggregate.NamespaceAggregate;
+import vip.changpeng.myi18n.domain.catalog.model.entity.LocaleEntity;
+import vip.changpeng.myi18n.domain.catalog.model.entity.TranslationEntity;
+import vip.changpeng.myi18n.domain.catalog.model.valobj.TranslationFormatEnumVO;
 import vip.changpeng.myi18n.domain.policy.adapter.repository.IMappingSetRepository;
 import vip.changpeng.myi18n.domain.policy.adapter.repository.IRuleSetRepository;
+import vip.changpeng.myi18n.domain.policy.model.aggregate.MappingSetAggregate;
+import vip.changpeng.myi18n.domain.policy.model.aggregate.RuleSetAggregate;
 import vip.changpeng.myi18n.domain.release.adapter.port.ISnapshotArtifactPort;
+import vip.changpeng.myi18n.domain.release.adapter.port.ISnapshotCodecPort;
 import vip.changpeng.myi18n.domain.release.adapter.repository.IActivePointerRepository;
 import vip.changpeng.myi18n.domain.release.adapter.repository.IAuditRepository;
+import vip.changpeng.myi18n.domain.release.adapter.repository.IReleaseApprovalRepository;
 import vip.changpeng.myi18n.domain.release.adapter.repository.IReleaseRepository;
 import vip.changpeng.myi18n.domain.release.model.aggregate.ActivePointerAggregate;
 import vip.changpeng.myi18n.domain.release.model.aggregate.ReleaseAggregate;
 import vip.changpeng.myi18n.domain.release.model.entity.AuditRecordEntity;
+import vip.changpeng.myi18n.domain.release.model.entity.ReleaseApprovalEntity;
 import vip.changpeng.myi18n.domain.release.model.entity.ReleaseValidateBackEntity;
 import vip.changpeng.myi18n.domain.release.model.entity.ReleaseValidateCommandEntity;
 import vip.changpeng.myi18n.domain.release.model.valobj.ArtifactRefVO;
@@ -39,8 +51,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -50,11 +65,20 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 @Service
 public class ReleaseCaseImpl implements IReleaseCase {
 
     private static final String DEFAULT_OPERATOR = "admin";
+    private static final String APPROVAL_PENDING = "PENDING";
+    private static final String APPROVAL_APPROVED = "APPROVED";
+    private static final String APPROVAL_REJECTED = "REJECTED";
+    private static final String APPROVAL_USED = "USED";
+    private static final String APPROVAL_CANCELLED = "CANCELLED";
+    private static final String SCHEDULE_SCHEDULED = "SCHEDULED";
+    private static final String SCHEDULE_EXECUTED = "EXECUTED";
+    private static final String SCHEDULE_FAILED = "FAILED";
 
     @Resource
     private IKeyRepository keyRepository;
@@ -73,7 +97,11 @@ public class ReleaseCaseImpl implements IReleaseCase {
     @Resource
     private IAuditRepository auditRepository;
     @Resource
+    private IReleaseApprovalRepository approvalRepository;
+    @Resource
     private ISnapshotArtifactPort snapshotArtifactPort;
+    @Resource
+    private ISnapshotCodecPort snapshotCodecPort;
     @Resource
     private IReleaseValidateService releaseValidateService;
     @Resource
@@ -93,6 +121,8 @@ public class ReleaseCaseImpl implements IReleaseCase {
     private boolean materializeFallback;
     @Value("${wrench.i18n.control.release.require-reviewed:false}")
     private boolean requireReviewed;
+    @Value("${wrench.i18n.control.release.require-approval:false}")
+    private boolean requireApproval;
 
     @Override
     public ValidationReportDTO validate() {
@@ -106,8 +136,21 @@ public class ReleaseCaseImpl implements IReleaseCase {
 
     @Override
     public ReleaseResponseDTO publish(String operator, String note) {
+        return publish(operator, note, null);
+    }
+
+    @Override
+    public ReleaseResponseDTO publish(String operator, String note, Long approvalId) {
         String op = operatorOf(operator);
+        ReleaseApprovalEntity approval = resolveApproval(approvalId);
         ReleaseValidateCommandEntity command = collect();
+        if (approval != null) {
+            DraftContent draft = draftContent(command);
+            if (!Objects.equals(approval.getDraftFingerprint(), draft.fingerprint)) {
+                throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED,
+                        "草稿内容在提交审批后已发生变化，请重新提交审批");
+            }
+        }
         ReleaseValidateBackEntity report = releaseValidateService.validate(command);
         if (report.hasErrors()) {
             throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED, String.join("; ", report.getErrors()));
@@ -132,12 +175,43 @@ public class ReleaseCaseImpl implements IReleaseCase {
             }
             throw e;
         }
-        audit("RELEASE", String.valueOf(version), "PUBLISH", null, "{\"version\":" + version + "}", op);
+        if (approval != null) {
+            ReleaseApprovalEntity latest = approvalRepository.findById(approval.getId()).orElse(approval);
+            latest.setStatus(APPROVAL_USED);
+            if (latest.getScheduleStatus() != null) {
+                latest.setScheduleStatus(SCHEDULE_EXECUTED);
+            }
+            latest.setScheduleError(null);
+            approvalRepository.update(latest);
+        }
+        String approvalPart = approval == null ? "" : ",\"approvalId\":" + approval.getId();
+        audit("RELEASE", String.valueOf(version), "PUBLISH", null,
+                "{\"version\":" + version + approvalPart + "}", op);
         return detail(version);
     }
 
+    private ReleaseApprovalEntity resolveApproval(Long approvalId) {
+        if (approvalId == null) {
+            if (requireApproval) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER,
+                        "已开启发布审批开关，请先提交发布审批并在发布时传入 approvalId");
+            }
+            return null;
+        }
+        ReleaseApprovalEntity approval = approvalRepository.findById(approvalId)
+                .orElseThrow(() -> new AppException(ResponseCode.NOT_FOUND, "approval not found: " + approvalId));
+        if (!scope.equals(approval.getScope())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "approval scope mismatch");
+        }
+        if (!APPROVAL_APPROVED.equals(approval.getStatus())) {
+            throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED,
+                    "审批单状态不可用于发布: " + approval.getStatus());
+        }
+        return approval;
+    }
+
     @Override
-    public ReleaseResponseDTO rollback(Long targetVersion, String operator) {
+    public ReleaseResponseDTO rollback(Long targetVersion, String reason, String operator) {
         String op = operatorOf(operator);
         if (targetVersion == null) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "targetVersion is required");
@@ -155,8 +229,10 @@ public class ReleaseCaseImpl implements IReleaseCase {
         if (!activePointerRepository.compareAndSet(scope, expectedActive, targetVersion, op)) {
             throw new AppException(ResponseCode.POINTER_CAS_CONFLICT, "active pointer changed concurrently");
         }
+        String safeReason = jsonEscape(reason);
         audit("POINTER", scope, "ROLLBACK",
-                "{\"activeVersion\":" + expectedActive + "}", "{\"activeVersion\":" + targetVersion + "}", op);
+                "{\"activeVersion\":" + expectedActive + "}",
+                "{\"activeVersion\":" + targetVersion + ",\"reason\":\"" + safeReason + "\"}", op);
         return detail(targetVersion);
     }
 
@@ -184,17 +260,43 @@ public class ReleaseCaseImpl implements IReleaseCase {
     }
 
     @Override
-    public void emergency(boolean disabled, String reason, String operator) {
+    public void emergency(boolean disabled, String reason, LocalDateTime until, String operator) {
         String op = operatorOf(operator);
         if (disabled && (reason == null || reason.isBlank())) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "reason is required when enabling emergency");
         }
-        if (!activePointerRepository.setEmergency(scope, disabled, op)) {
+        if (disabled && until != null && !until.isAfter(LocalDateTime.now())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "emergency until must be in the future");
+        }
+        String trimmedReason = disabled ? reason.trim() : null;
+        LocalDateTime effectiveUntil = disabled ? until : null;
+        if (!activePointerRepository.setEmergency(scope, disabled, trimmedReason, effectiveUntil, op)) {
             throw new AppException(ResponseCode.NOT_FOUND, "active pointer not found: " + scope);
         }
-        String safeReason = reason == null ? "" : reason.trim().replace("\\", "\\\\").replace("\"", "\\\"");
+        String untilJson = effectiveUntil == null ? "null" : "\"" + effectiveUntil + "\"";
         audit("POINTER", scope, disabled ? "EMERGENCY_DISABLE" : "EMERGENCY_ENABLE",
-                null, "{\"emergencyDisabled\":" + disabled + ",\"reason\":\"" + safeReason + "\"}", op);
+                null, "{\"emergencyDisabled\":" + disabled + ",\"reason\":\"" + jsonEscape(trimmedReason)
+                        + "\",\"emergencyUntil\":" + untilJson + "}", op);
+    }
+
+    @Override
+    public boolean autoRecoverEmergency() {
+        ActivePointerAggregate pointer = activePointerRepository.find(scope).orElse(null);
+        if (pointer == null || !Boolean.TRUE.equals(pointer.getEmergencyDisabled())
+                || pointer.getEmergencyUntil() == null) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (now.isBefore(pointer.getEmergencyUntil())) {
+            return false;
+        }
+        if (!activePointerRepository.setEmergency(scope, false, null, null, "scheduler")) {
+            return false;
+        }
+        audit("POINTER", scope, "EMERGENCY_AUTO_ENABLE", null,
+                "{\"emergencyDisabled\":false,\"reason\":\"until " + pointer.getEmergencyUntil() + " reached\"}",
+                "scheduler");
+        return true;
     }
 
     @Override
@@ -207,7 +309,20 @@ public class ReleaseCaseImpl implements IReleaseCase {
         }
         SnapshotContent before = loadContent(fromVersion);
         SnapshotContent after = loadContent(toVersion);
+        return diffContents(fromVersion, toVersion, before, after);
+    }
 
+    @Override
+    public ReleaseDiffDTO draftDiff(Long baseVersion) {
+        long base = baseVersion != null ? baseVersion : pointer().getActiveVersion();
+        SnapshotContent before = loadContent(base);
+        DraftContent draft = draftContent(collect());
+        ReleaseDiffDTO dto = diffContents(base, 0L, before, draft.content);
+        dto.setDraft(true);
+        return dto;
+    }
+
+    private ReleaseDiffDTO diffContents(long fromVersion, long toVersion, SnapshotContent before, SnapshotContent after) {
         Set<String> allKeys = new TreeSet<>();
         allKeys.addAll(before.translations.keySet());
         allKeys.addAll(after.translations.keySet());
@@ -236,7 +351,6 @@ public class ReleaseCaseImpl implements IReleaseCase {
                 }
             }
         }
-
         List<String> addedMappings = new ArrayList<>();
         List<String> removedMappings = new ArrayList<>();
         List<String> changedMappings = new ArrayList<>();
@@ -254,7 +368,6 @@ public class ReleaseCaseImpl implements IReleaseCase {
                 changedMappings.add(id);
             }
         }
-
         return ReleaseDiffDTO.builder()
                 .fromVersion(fromVersion)
                 .toVersion(toVersion)
@@ -266,6 +379,266 @@ public class ReleaseCaseImpl implements IReleaseCase {
                 .removedMappingSets(removedMappings)
                 .changedMappingSets(changedMappings)
                 .build();
+    }
+
+    // ==================== 发布审批与定时发布 ====================
+
+    @Override
+    public List<ReleaseApprovalResponseDTO> listApprovals(int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 200));
+        return approvalRepository.listByScope(scope, safeLimit).stream().map(this::toApprovalResponse).toList();
+    }
+
+    @Override
+    public ReleaseApprovalResponseDTO submitApproval(String operator, String note, LocalDateTime publishAt) {
+        String op = operatorOf(operator);
+        ReleaseValidateCommandEntity command = collect();
+        ReleaseValidateBackEntity report = releaseValidateService.validate(command);
+        if (report.hasErrors()) {
+            throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED, String.join("; ", report.getErrors()));
+        }
+        if (publishAt != null && !publishAt.isAfter(LocalDateTime.now())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "publishAt must be in the future");
+        }
+        String fingerprint = draftContent(command).fingerprint;
+        ReleaseApprovalEntity entity = ReleaseApprovalEntity.builder()
+                .scope(scope)
+                .status(APPROVAL_PENDING)
+                .draftFingerprint(fingerprint)
+                .note(note)
+                .requestedBy(op)
+                .requestedAt(LocalDateTime.now())
+                .publishAt(publishAt)
+                .build();
+        long id = approvalRepository.insert(entity);
+        entity.setId(id);
+        audit("RELEASE_APPROVAL", String.valueOf(id), "APPROVAL_REQUEST", null,
+                "{\"status\":\"PENDING\",\"publishAt\":" + (publishAt == null ? "null" : "\"" + publishAt + "\"")
+                        + ",\"note\":\"" + jsonEscape(note) + "\"}", op);
+        return toApprovalResponse(entity);
+    }
+
+    @Override
+    public ReleaseApprovalResponseDTO approveApproval(Long id, String note, String operator) {
+        String op = operatorOf(operator);
+        ReleaseApprovalEntity entity = requireApprovalEntity(id);
+        if (!APPROVAL_PENDING.equals(entity.getStatus())) {
+            throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED,
+                    "only PENDING approval can be approved, current=" + entity.getStatus());
+        }
+        if (op.equalsIgnoreCase(entity.getRequestedBy())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "审批人不能与申请人相同");
+        }
+        entity.setStatus(APPROVAL_APPROVED);
+        entity.setApprovedBy(op);
+        entity.setApprovedAt(LocalDateTime.now());
+        entity.setApprovalNote(note);
+        if (entity.getPublishAt() != null) {
+            entity.setScheduleStatus(SCHEDULE_SCHEDULED);
+        }
+        approvalRepository.update(entity);
+        audit("RELEASE_APPROVAL", String.valueOf(entity.getId()), "APPROVAL_APPROVE", null,
+                "{\"status\":\"APPROVED\",\"publishAt\":" + (entity.getPublishAt() == null
+                        ? "null" : "\"" + entity.getPublishAt() + "\"") + ",\"note\":\"" + jsonEscape(note) + "\"}", op);
+        return toApprovalResponse(entity);
+    }
+
+    @Override
+    public ReleaseApprovalResponseDTO rejectApproval(Long id, String note, String operator) {
+        String op = operatorOf(operator);
+        ReleaseApprovalEntity entity = requireApprovalEntity(id);
+        if (!APPROVAL_PENDING.equals(entity.getStatus())) {
+            throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED,
+                    "only PENDING approval can be rejected, current=" + entity.getStatus());
+        }
+        if (op.equalsIgnoreCase(entity.getRequestedBy())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "审批人不能与申请人相同");
+        }
+        entity.setStatus(APPROVAL_REJECTED);
+        entity.setApprovedBy(op);
+        entity.setApprovedAt(LocalDateTime.now());
+        entity.setApprovalNote(note);
+        approvalRepository.update(entity);
+        audit("RELEASE_APPROVAL", String.valueOf(entity.getId()), "APPROVAL_REJECT", null,
+                "{\"status\":\"REJECTED\",\"note\":\"" + jsonEscape(note) + "\"}", op);
+        return toApprovalResponse(entity);
+    }
+
+    @Override
+    public ReleaseApprovalResponseDTO cancelApproval(Long id, String operator) {
+        String op = operatorOf(operator);
+        ReleaseApprovalEntity entity = requireApprovalEntity(id);
+        if (!APPROVAL_PENDING.equals(entity.getStatus()) && !APPROVAL_APPROVED.equals(entity.getStatus())) {
+            throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED,
+                    "only PENDING/APPROVED approval can be cancelled, current=" + entity.getStatus());
+        }
+        entity.setStatus(APPROVAL_CANCELLED);
+        entity.setScheduleStatus(null);
+        entity.setScheduleError(null);
+        approvalRepository.update(entity);
+        audit("RELEASE_APPROVAL", String.valueOf(entity.getId()), "APPROVAL_CANCEL", null,
+                "{\"status\":\"CANCELLED\"}", op);
+        return toApprovalResponse(entity);
+    }
+
+    @Override
+    public int executeDueSchedules() {
+        List<ReleaseApprovalEntity> due = approvalRepository.listDueScheduled(LocalDateTime.now(), 20);
+        int executed = 0;
+        for (ReleaseApprovalEntity entity : due) {
+            try {
+                String note = "定时发布" + (entity.getNote() == null || entity.getNote().isBlank()
+                        ? "" : "：" + entity.getNote());
+                publish("scheduler", note, entity.getId());
+                executed++;
+            } catch (RuntimeException e) {
+                entity.setScheduleStatus(SCHEDULE_FAILED);
+                String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                entity.setScheduleError(message.length() > 500 ? message.substring(0, 500) : message);
+                approvalRepository.update(entity);
+                audit("RELEASE_APPROVAL", String.valueOf(entity.getId()), "SCHEDULE_FAILED", null,
+                        "{\"error\":\"" + jsonEscape(entity.getScheduleError()) + "\"}", "scheduler");
+            }
+        }
+        return executed;
+    }
+
+    private ReleaseApprovalEntity requireApprovalEntity(Long id) {
+        if (id == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "approval id is required");
+        }
+        ReleaseApprovalEntity entity = approvalRepository.findById(id)
+                .orElseThrow(() -> new AppException(ResponseCode.NOT_FOUND, "approval not found: " + id));
+        if (!scope.equals(entity.getScope())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "approval scope mismatch");
+        }
+        return entity;
+    }
+
+    private ReleaseApprovalResponseDTO toApprovalResponse(ReleaseApprovalEntity e) {
+        return ReleaseApprovalResponseDTO.builder()
+                .id(e.getId())
+                .scope(e.getScope())
+                .status(e.getStatus())
+                .draftFingerprint(e.getDraftFingerprint())
+                .note(e.getNote())
+                .requestedBy(e.getRequestedBy())
+                .requestedAt(e.getRequestedAt())
+                .approvedBy(e.getApprovedBy())
+                .approvedAt(e.getApprovedAt())
+                .approvalNote(e.getApprovalNote())
+                .publishAt(e.getPublishAt())
+                .scheduleStatus(e.getScheduleStatus())
+                .scheduleError(e.getScheduleError())
+                .build();
+    }
+
+    // ==================== 草稿内容／版本内容 ====================
+
+    /**
+     * 根据当前数据库草稿构造与快照构建一致的逻辑内容（不落盘），用于审批指纹与草稿差异。
+     */
+    private DraftContent draftContent(ReleaseValidateCommandEntity command) {
+        SnapshotContent content = new SnapshotContent();
+        String defaultTag = command.getDefaultLocale();
+        boolean materialize = !Boolean.FALSE.equals(command.getMaterializeFallback());
+        LocaleRegistryAggregate registry = command.getLocaleRegistry();
+        List<String> localeTags = registry == null ? List.of() : registry.enabledTags();
+        Map<String, List<String>> chains = new LinkedHashMap<>();
+        for (String locale : localeTags) {
+            chains.put(locale, buildChain(registry, locale, defaultTag, localeTags));
+        }
+        Set<String> enabledNamespaces = new HashSet<>();
+        if (command.getNamespaces() != null) {
+            for (NamespaceAggregate ns : command.getNamespaces()) {
+                if (ns != null && ns.getNamespace() != null && !Boolean.FALSE.equals(ns.getEnabled())) {
+                    enabledNamespaces.add(ns.getNamespace());
+                }
+            }
+        }
+        if (command.getKeys() != null) {
+            for (KeyAggregate key : command.getKeys()) {
+                if (key == null || !enabledNamespaces.contains(key.getNamespace())) {
+                    continue;
+                }
+                for (String locale : localeTags) {
+                    List<String> lookup = materialize ? chains.get(locale) : List.of(locale);
+                    TranslationEntity translation = pick(key, lookup);
+                    if (translation == null) {
+                        continue;
+                    }
+                    String template = translation.getFormat() == TranslationFormatEnumVO.PLAIN
+                            ? escapePlain(translation.getValue()) : translation.getValue();
+                    content.translations
+                            .computeIfAbsent(key.getFullKey(), k -> new TreeMap<>())
+                            .put(locale, template);
+                }
+            }
+        }
+        RuleSetAggregate ruleSet = command.getRuleSet() == null
+                ? RuleSetAggregate.builder().scope("default").build() : command.getRuleSet();
+        content.rulesSha = sha256Hex(gzip(snapshotCodecPort.serializeRules(ruleSet)));
+        if (command.getMappingSets() != null) {
+            for (MappingSetAggregate set : command.getMappingSets()) {
+                if (set == null || Boolean.FALSE.equals(set.getEnabled())) {
+                    continue;
+                }
+                content.mappingShas.put(set.getId(),
+                        sha256Hex(gzip(snapshotCodecPort.serializeMappingSet(set))));
+            }
+        }
+        StringBuilder canonical = new StringBuilder();
+        content.translations.forEach((key, locales) -> locales.forEach((locale, value) ->
+                canonical.append("T|").append(key).append('|').append(locale).append('|')
+                        .append(value.length()).append('|').append(value).append('\n')));
+        canonical.append("R|").append(content.rulesSha).append('\n');
+        content.mappingShas.forEach((id, sha) -> canonical.append("M|").append(id).append('|').append(sha).append('\n'));
+        DraftContent draft = new DraftContent();
+        draft.content = content;
+        draft.fingerprint = sha256Hex(canonical.toString().getBytes(StandardCharsets.UTF_8));
+        return draft;
+    }
+
+    private List<String> buildChain(LocaleRegistryAggregate registry, String locale, String defaultTag,
+                                    List<String> enabledTags) {
+        Set<String> chain = new LinkedHashSet<>();
+        chain.add(locale);
+        Set<String> guard = new HashSet<>();
+        LocaleEntity current = registry.find(locale).orElse(null);
+        while (current != null && current.getFallback() != null && !current.getFallback().isBlank()
+                && guard.add(current.getLocaleTag())) {
+            chain.add(current.getFallback());
+            current = registry.find(current.getFallback()).orElse(null);
+        }
+        for (LocaleTagVO tag : LocaleTagVO.parse(locale).fallbackChain()) {
+            if (enabledTags.contains(tag.getTag())) {
+                chain.add(tag.getTag());
+            }
+        }
+        if (defaultTag != null && enabledTags.contains(defaultTag)) {
+            chain.add(defaultTag);
+        }
+        return List.copyOf(chain);
+    }
+
+    private TranslationEntity pick(KeyAggregate key, List<String> lookup) {
+        if (key.getTranslations() == null) {
+            return null;
+        }
+        for (String locale : lookup) {
+            for (TranslationEntity t : key.getTranslations()) {
+                if (locale.equals(t.getLocale())
+                        && (t.getChannel() == null || t.getChannel().isBlank())
+                        && (t.getTenant() == null || t.getTenant().isBlank())) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String escapePlain(String value) {
+        return value == null ? null : value.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}");
     }
 
     private SnapshotContent loadContent(long version) {
@@ -349,10 +722,40 @@ public class ReleaseCaseImpl implements IReleaseCase {
         }
     }
 
+    private static byte[] gzip(byte[] plain) {
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(32, plain.length / 2));
+            try (GZIPOutputStream gz = new GZIPOutputStream(out)) {
+                gz.write(plain);
+            }
+            return out.toByteArray();
+        } catch (Exception e) {
+            throw new AppException(ResponseCode.RELEASE_BUILD_FAILED, "gzip failed: " + e.getMessage());
+        }
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static final class SnapshotContent {
-        private final Map<String, Map<String, String>> translations = new LinkedHashMap<>();
-        private final Map<String, String> mappingShas = new LinkedHashMap<>();
+        private final Map<String, Map<String, String>> translations = new TreeMap<>();
+        private final Map<String, String> mappingShas = new TreeMap<>();
         private String rulesSha;
+    }
+
+    private static final class DraftContent {
+        private SnapshotContent content;
+        private String fingerprint;
     }
 
     @Override
@@ -418,13 +821,23 @@ public class ReleaseCaseImpl implements IReleaseCase {
                 .activeVersion(p.getActiveVersion())
                 .previousVersion(p.getPreviousVersion())
                 .emergencyDisabled(p.getEmergencyDisabled())
+                .emergencyReason(p.getEmergencyReason())
+                .emergencyUntil(p.getEmergencyUntil())
+                .requireApproval(requireApproval)
                 .rowVersion(p.getRowVersion())
                 .updatedBy(p.getUpdatedBy())
                 .updateTime(p.getUpdateTime())
                 .build();
     }
 
-    private static String operatorOf(String operator) {
+    private String operatorOf(String operator) {
         return operator == null || operator.isBlank() ? DEFAULT_OPERATOR : operator.trim();
+    }
+
+    private static String jsonEscape(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
     }
 }

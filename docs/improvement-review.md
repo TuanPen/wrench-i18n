@@ -14,7 +14,7 @@
 - 接入：翻译代理壳与 Spring Cloud Gateway 薄钩子（有界缓冲、超时、熔断、失败透传）；演示网关 + 上游端到端通过。
 - 热更新：发布、回滚、应急总闸均在一个轮询周期（约 10–15s）内自动生效，无需重启。
 - 应急总闸：开启后忽略请求语言与规则门禁，统一按 `wrench.i18n.sidecar.transform.emergency-locale`（默认 `en-US`）渲染，不返回 `$i18n{...}` 原始标记。
-- 质量：组件 89 个单元测试通过；控制台 Testcontainers 集成 E2E 通过；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 14 项冒烟通过；压测基线与性能评估见 `docs/load-baseline.md`、`docs/performance-evaluation.md`。
+- 质量：组件 89 个单元测试通过；控制台 Testcontainers 集成 E2E 通过（含审批/定时发布/草稿对比/回滚原因/应急到期自动恢复）；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 14 项冒烟通过；压测基线与性能评估见 `docs/load-baseline.md`、`docs/performance-evaluation.md`。
 
 ---
 
@@ -94,10 +94,10 @@
 | AR-2 | ✅ 基本完成 | 管理接口 `@PreAuthorize('i18n:*')`；预置国际化管理员/编辑/译员角色与按钮菜单；全部配置写操作与导入导出写审计；应急开启原因必填；生产 profile 启动校验弱密钥/空内部令牌/默认管理员密码。**剩余**：首次登录强制改密、远程内部接口（`/inner/v1/transform`、`/simulate`、`/status`）token/mTLS |
 | AR-3 | ✅ 基本完成 | 控制台与数据面接入 Actuator + Micrometer Prometheus，暴露健康检查与转换/快照/缺词指标。**剩余**：Grafana 看板模板与告警规则文件 |
 | PM-1 | ✅ 已完成  | 词条 CSV/JSON 导出与导入（覆盖开关）、批量审校、批量废弃、按语言复制译文；前端选择列与操作按钮。未做 1000 条导入耗时基准测试 |
-| PM-2 | ⚠️ 部分完成 | 发布默认开启 `require-reviewed` 强制审校；新增版本差异接口与控制台版本对比弹窗。**剩余**：发布前草稿态 vs 生效版本 Diff、审批角色/流程、定时发布、回滚原因记录 |
-| PM-3 | ✅ 基本完成  | 数据面缺词内存聚合 + 15s 定时上报；`i18n_missing_key_stat` 表；控制台「缺失词条」看板。**剩余**：缺失项一键/跳转补录 |
+| PM-2 | ✅ 已完成 | 发布默认开启 `require-reviewed`；新增草稿 vs 生效版本差异接口 `GET /releases/draft-diff` 与控制台「草稿对比」；发布审批开关 `wrench.i18n.control.release.require-approval`（控制台环境变量 `I18N_REQUIRE_APPROVAL`，默认 false）；审批单提交/通过/驳回/取消（`i18n:release:approve` 仅管理员，审批人不能与申请人相同，草稿指纹防审批后变更）；定时发布（审批时填 `publishAt`，控制台维护任务扫描执行并记录成功/失败）；回滚必填原因并写入审计 |
+| PM-3 | ✅ 已完成 | 数据面缺词内存聚合 + 15s 定时上报；`i18n_missing_key_stat` 表；控制台「缺失词条」看板；新增「补录词条」一键跳转词条页并预填命名空间/模块/词条名 |
 | PM-4 | ✅ 已完成 | 数据面 `/inner/v1/simulate` 复用转换管线并返回规则/词条/映射/格式化诊断；控制台「转换模拟器」页面及调试样例持久化；模拟调用带超时、重试与退避 |
-| PM-5 | ⚠️ 部分完成 | 应急总闸开启原因必填并写入审计、前端输入原因。**剩余**：全局顶部应急横幅、到期提醒/自动恢复 |
+| PM-5 | ✅ 已完成 | 应急总闸开启原因必填并写入审计；`i18n_active_pointer` 增加 `emergency_reason` / `emergency_until`；开启时可选到期时间，控制台维护任务到期自动关闭并写 `EMERGENCY_AUTO_ENABLE` 审计；控制台全局顶部应急横幅（原因、到期时间、剩余倒计时，30s 轮询）；任意登录用户可通过 `/pointer/status` 读取应急状态 |
 | PM-6 | ⬜ 未开始 | 翻译协作（术语库、翻译记忆、机翻接口、审校任务分配） |
 | PM-7 | ⬜ 未开始 | 多 scope 发布（品牌/租户独立发布与绑定策略） |
 | PM-8 | ⬜ 未开始 | 使用侧 SDK / key 常量生成与 CI 静态校验 |

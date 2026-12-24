@@ -42,6 +42,8 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `wrench.i18n.control.release.default-locale` | `zh-CN` | 默认语言 |
 | `wrench.i18n.control.release.materialize-fallback` | `true` | 构建时把回退译文物化进分片 |
 | `wrench.i18n.control.release.require-reviewed` | `true` | 是否要求译文必须 REVIEWED 才能发布（控制台默认开启） |
+| `wrench.i18n.control.release.require-approval` | `false` | 发布审批开关（控制台 `I18N_REQUIRE_APPROVAL`）；开启后发布必须携带已通过的 `approvalId`，审批人不能与申请人相同 |
+| `console.maintenance.enabled` / `interval-ms` / `initial-delay-ms` | `true` / `10000` / `15000` | 控制台维护任务（定时发布扫描、应急总闸到期自动恢复）；多实例控制台只应在一个实例开启 `enabled=true` |
 | `wrench.i18n.control.simulate.sidecar-url` / `timeout-ms` | `http://127.0.0.1:18080` / `3000` | 控制台「转换模拟器」调用的数据面地址与单次超时（环境变量 `I18N_SIDECAR_URL` / `I18N_SIMULATE_TIMEOUT_MS`）；需与控制台配套升级数据面以提供 `/inner/v1/simulate` |
 | `wrench.i18n.control.simulate.connect-timeout-ms` / `max-retries` / `retry-backoff-ms` | `1000` / `2` / `100` | 模拟接口连接超时、失败重试次数（仅超时/连接失败/429/5xx 重试，总尝试 1+max-retries）与线性退避基数；默认最坏耗时约 9.3s，前端请求超时 15s |
 | `wrench.i18n.control.release.max-shard-keys` / `max-shard-bytes` | `5000` / `524288` | 分片上限 |
@@ -131,14 +133,16 @@ curl -s -X POST "$B/api/v1/admin/releases/publish?note=release%20v2" -H "Authori
 # 回滚到指定 READY 版本
 curl -s -X POST "$B/api/v1/admin/releases/1/rollback" -H "Authorization: Bearer $TOKEN" -H "X-Operator: alice"
 # 应急总闸：数据面下一轮轮询后忽略请求语言与规则，统一按默认语言 en-US 渲染（不返回原始标记），不依赖新发布
-# 开启必须传 reason（写入审计），关闭可不传
-curl -s -X POST "$B/api/v1/admin/pointer/emergency-disable?reason=rule-misconfig" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
+# 开启必须传 reason（写入审计），可选 until 到期由控制台维护任务自动关闭；关闭可不传 reason
+curl -s -X POST "$B/api/v1/admin/pointer/emergency-disable?reason=rule-misconfig&until=2026-12-25T10:00:00" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
 curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
 ```
 
 - 发布成功即写新 manifest/分片并原子切换指针；数据面在 `poll.interval-ms + poll.jitter-ms` 内自动切换，请求内固定一个版本，不会半新半旧。
+- 发布审批（`I18N_REQUIRE_APPROVAL=true` 时）：编辑提交申请 `POST /releases/approvals?note=...&publishAt=2026-12-25T10:00:00` → 管理员（需 `i18n:release:approve`）审批通过 → 按审批单 `POST /releases/publish?approvalId=<id>` 发布；指定 `publishAt` 的审批通过后由控制台维护任务到期自动发布，草稿在审批后被修改会导致发布/定时发布失败并记录原因。草稿改动可在发布前用 `GET /releases/draft-diff` 或控制台「草稿对比」确认。
 - 回滚只改指针，旧版本产物与数据面本地缓存仍保留；目标回滚时间约一个轮询周期（建议 SLA ≤ 15s）。
 - 应急总闸生效延迟同轮询周期（建议 SLA ≤ 15s）；开启后所有可翻译响应统一输出 `transform.emergency-locale`（默认 `en-US`），响应头 `Content-Language: en-US`，不会再透传 `$i18n{...}` 原始标记；需要立即生效可重启数据面（会先读本地缓存）。
+- 应急总闸可设置 `until` 到期时间，控制台维护任务到点自动关闭并写 `EMERGENCY_AUTO_ENABLE` 审计；控制台所有页面顶部展示应急横幅（原因、到期时间与剩余倒计时），关闭后横幅自动消失。
 
 ### 5.2 观测
 

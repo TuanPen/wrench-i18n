@@ -20,6 +20,10 @@ public class ActivePointerPO {
     private Long previousVersion;
     /** 应急总闸：1=数据面全部跳过转换 */
     private Integer emergencyDisabled;
+    /** 应急总闸原因 */
+    private String emergencyReason;
+    /** 应急总闸计划自动恢复时间 */
+    private LocalDateTime emergencyUntil;
     /** 乐观锁版本号 */
     private Integer rowVersion;
     /** 最后修改人 */
