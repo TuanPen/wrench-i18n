@@ -194,7 +194,7 @@ curl -s http://127.0.0.1:8080/actuator/prometheus | grep -E "jvm_|http_server"
 - **必须备份**：控制台 MySQL `wrench_i18n_console`（控制台表 + 国际化配置与发布元数据）；`local-dir` 产物目录（或 S3 bucket）。产物也可通过重新发布重建，但会生成新版本号。
 - **可不备份**：数据面 `data-dir`（本地缓存，可从控制面重新拉取）。
 - **迁移与升级**：表结构由控制台 Flyway 自动迁移（唯一迁移源 `wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`）；升级时先备份 MySQL，再启动新版本控制台；禁止手工改 `flyway_schema_history`，新增表结构只能追加 `V{n}__*.sql`。
-- **回归验证**：发布前可执行 `bash scripts/e2e-smoke.sh`（主链路 13 项冒烟）与 `node scripts/load-test.mjs`（压测基线对比 `docs/load-baseline.md`）。
+- **回归验证**：发布前可执行 `bash scripts/e2e-smoke.sh`（主链路 13 项冒烟）与 `node scripts/load-test.mjs`（压测基线对比 `docs/load-baseline.md`）；控制台仓库可执行 `mvn -pl wrench-i18n-console-admin -am test -Dtest=ConsoleSidecarE2ETest -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false` 跑 Testcontainers 端到端集成测试（需 Docker）。
 - 恢复顺序：MySQL → 产物目录（或重新发布）→ 启动控制面 → 启动数据面 → 检查 `/status` 版本与 `ready`。
 - 发布前建议在测试环境执行 `validate`；生产避免高并发发布（指针 CAS 冲突会失败，不会破坏当前生效版本）。
 

@@ -104,7 +104,7 @@
 | AR-4 | ⬜ 未开始 | 拆分 `wrench-i18n-runtime` / `wrench-i18n-control`，收敛 sidecar 依赖与镜像体积 |
 | AR-5 | ✅ 已完成 | 控制台启动检查 `distribution.type`：local 模式打印单实例/共享目录警示，`I18N_DISTRIBUTION_STRICT=true` 时拒绝启动；runbook/README 补充多实例约束 |
 | AR-6 | ✅ 已完成 | 控制台接入 Flyway（`V1__baseline.sql` + `V2__phase1_improvements.sql`，`baseline-on-migrate` 兼容已有库）；空库 V1→V2 实测通过，已有库自动 baseline→V2 实测通过；删除控制台 `sql/` 与组件重复表结构，仅保留来源指引；compose 与文档同步 |
-| AR-7 | ⚠️ 部分完成 | 单测已扩充至 76 个；新增两端 GitHub Actions CI（测试/打包/镜像/Trivy SBOM）、`scripts/e2e-smoke.sh`（13 项，实测通过）、`scripts/load-test.mjs` 与 `docs/load-baseline.md`。**剩余**：Testcontainers 集成 E2E、私服依赖与镜像仓库发布、生产规格压测 |
+| AR-7 | ✅ 已完成 | 组件 76 个单测；控制台 Testcontainers 集成 E2E（`ConsoleSidecarE2ETest`，MySQL+Redis+进程内数据面，覆盖权限/发布/分发/同步/转换/热更新/回滚/应急/审计，实测通过）；两端 CI（测试/打包/镜像/SBOM）与发布流水线（`v*` tag 发布组件到私服、推送数据面/控制台镜像到 GHCR）；`scripts/e2e-smoke.sh`、`scripts/load-test.mjs` 与 `docs/load-baseline.md`；私服发布与消费文档 `docs/private-maven-repo.md`。生产规格独立压测机基线归入 AR-9 |
 | AR-8 | ⬜ 未开始 | `index.preload-*` 启动预热；无快照 `degraded` 时清洗 `$i18n{}` 标记兜底 |
 | AR-9 | ⚠️ 部分完成 | 已补开发机吞吐/P99 基线（`docs/load-baseline.md`）。**剩余**：压缩响应处理/网关压缩顺序指引、轻量 JSON 重写或本地 SDK 评估、生产环境独立压测机基线 |
 
@@ -118,6 +118,7 @@
 - 应急策略与准入/渲染：`.../domain/runtime/service/emergency/EmergencyFallbackPolicy.java`、`.../filter/AdmissionFilter.java`、`.../filter/RenderFilter.java`
 - 管理接口：`wrench-i18n-trigger/src/main/java/vip/changpeng/myi18n/trigger/http/admin/*`
 - 审计范围：`wrench-i18n-case/src/main/java/vip/changpeng/myi18n/cases/release/impl/ReleaseCaseImpl.java`
-- 控制台安全与菜单：`wrench-i18n-console-framework/.../SecurityConfig.java`、`wrench-i18n-console/sql/wrench_i18n_console_menu.sql`
-- 表结构副本：`docs/sql/schema.sql` 与 `wrench-i18n-console/sql/wrench_i18n_tables.sql`
+- 控制台安全与菜单：`wrench-i18n-console-framework/.../SecurityConfig.java`、`wrench-i18n-console-admin/src/main/resources/db/migration/V1__baseline.sql`
+- 表结构唯一维护源：`wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`（组件 `docs/sql/schema.sql` 仅为来源指引）
+- 集成测试与私服：`wrench-i18n-console/.../e2e/ConsoleSidecarE2ETest.java`、`wrench-i18n/docs/private-maven-repo.md`、`.github/workflows/release.yml`
 

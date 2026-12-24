@@ -12,6 +12,11 @@
 
     <artifactId>wrench-i18n-sidecar-app</artifactId>
 
+    <properties>
+        <!-- 可执行 fat jar 不作为依赖发布到私服 -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>vip.changpeng</groupId>

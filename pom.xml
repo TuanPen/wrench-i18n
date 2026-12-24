@@ -34,7 +34,23 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <mybatis-spring-boot.version>3.0.5</mybatis-spring-boot.version>
+        <!-- 私服发布地址：默认指向本机 Nexus 约定端口，可通过 -D 覆盖 -->
+        <maven.repo.release.url>http://127.0.0.1:8081/repository/maven-releases/</maven.repo.release.url>
+        <maven.repo.snapshot.url>http://127.0.0.1:8081/repository/maven-snapshots/</maven.repo.snapshot.url>
     </properties>
+
+    <distributionManagement>
+        <repository>
+            <id>wrench-releases</id>
+            <name>Wrench Private Releases</name>
+            <url>${maven.repo.release.url}</url>
+        </repository>
+        <snapshotRepository>
+            <id>wrench-snapshots</id>
+            <name>Wrench Private Snapshots</name>
+            <url>${maven.repo.snapshot.url}</url>
+        </snapshotRepository>
+    </distributionManagement>
 
     <dependencyManagement>
         <dependencies>
@@ -93,5 +109,20 @@
                 </plugin>
             </plugins>
         </pluginManagement>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>attach-sources</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>jar-no-fork</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
     </build>
 </project>

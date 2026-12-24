@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.5.16 · Maven 多模块
-- 当前进度：**M0–M3 已完成**（`mvn package` 通过，73 个单测通过；控制面/数据面/代理壳冒烟通过）；另交付 `Dockerfile`、运维手册与可选的 Spring Cloud Gateway 薄钩子模块；不包含旧项目兼容/迁移
+- 当前进度：**M0–M3 已完成**（组件 76 个单测 + 控制台 Testcontainers 端到端集成测试通过）；交付 `Dockerfile`、运维手册、Spring Cloud Gateway 薄钩子、CI/发布流水线与私服发布能力；不包含旧项目兼容/迁移
 
 ## 设计决策
 
@@ -42,7 +42,7 @@ wrench-i18n/
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 73 个）
+# 1) 编译并运行单测（当前 76 个）
 mvn test
 
 # 2) 打包数据面启动壳
@@ -169,7 +169,8 @@ wrench:
 ## 交付与运维
 
 - 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
-- 工程化脚本：`scripts/e2e-smoke.sh`（主链路冒烟，13 项）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；
+- 工程化脚本：`scripts/e2e-smoke.sh`（主链路冒烟，13 项）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
+- 私服与集成测试：核心库发布到 Nexus/Artifactory 与凭据配置见 [`docs/private-maven-repo.md`](docs/private-maven-repo.md)；控制台 Testcontainers E2E（MySQL + Redis + 数据面同步/转换/热更新/回滚/应急/权限）位于控制台仓库 `ConsoleSidecarE2ETest`；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
 - Spring Cloud Gateway 薄钩子演示项目：`D:/IdeaProjects/wrench-i18n-scg-demo`。
 
@@ -179,6 +180,7 @@ wrench:
 - [数据库表结构说明（唯一维护源为控制台 Flyway 迁移）](docs/sql/schema.sql)
 - [本地依赖 compose（MySQL + MinIO）](docs/dev-ops/docker-compose.yml)
 - [压测基线](docs/load-baseline.md)
+- [私服发布与私有依赖消费 / Testcontainers 集成测试](docs/private-maven-repo.md)
 - [运维手册（Runbook）](docs/runbook.md)
 
 ## 相关项目
