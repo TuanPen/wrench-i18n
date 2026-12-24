@@ -67,6 +67,7 @@ curl -s http://127.0.0.1:18080/inner/v1/status
 - 应急总闸开启时不再透传原文：忽略请求语言与规则门禁，统一按 `transform.emergency-locale`（默认 `en-US`）渲染标记与字段映射/格式化，缺词降级为可读 key，不返回 `$i18n{...}` 原始标记。
 - 转换失败一律原样透传：未就绪返回 `degraded`，不可翻译/已带 `X-I18n-Applied`/请求 `X-I18n: off`/超限/压缩/非 JSON 返回 `skip`，无标记且无字段规则返回 `miss`；命中返回 `hit` + 新 body + 头改写说明。
 - 缺失词条统计：渲染缺词时按 `namespace|key|locale` 在内存累计，`missing-report.interval-ms`（默认 15s）批量上报 `POST /inner/v1/distribution/missing-keys`，控制台落 `i18n_missing_key_stat` 并在「缺失词条」页展示。
+- 转换模拟器：数据面新增 `POST /inner/v1/simulate`（复用同一转换管线，额外返回命中规则、渲染/缺失词条、映射/格式化命中数与最终 body）；控制台 `/api/v1/admin/simulate` 代理调用数据面并保存调试样例到 `i18n_simulate_sample`，配置 `wrench.i18n.control.simulate.sidecar-url`（默认 `http://127.0.0.1:18080`）与 `timeout-ms`（默认 3000）。
 - 可观测：数据面暴露 `/actuator/health`、`/actuator/metrics`、`/actuator/prometheus`，含 `wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_transform_missing_total`、`wrench_i18n_snapshot_ready/version/emergency`、`wrench_i18n_snapshot_refresh_total{result}`。
 
 ## M3 代理接入
@@ -112,6 +113,7 @@ wrench:
 | GET/POST | `/keys/export?format=csv\|json`、`/keys/import` | 词条导出/导入（CSV/JSON，multipart，`overwrite` 控制覆盖） |
 | POST | `/keys/batch/review`、`/keys/batch/deprecate`、`/keys/batch/copy-translations` | 批量审校、批量废弃、按语言复制译文 |
 | GET | `/missing-keys` | 线上缺失词条统计（按次数倒序） |
+| POST/GET/DELETE | `/simulate`、`/simulate/samples` | 转换模拟器（返回最终 body 与命中规则/词条/映射/格式化诊断）与调试样例管理 |
 | POST | `/pointer/emergency-disable?reason=...`、`/pointer/emergency-enable` | 应急总闸（开启必须填写原因，原因写入审计） |
 
 权限与审计：管理接口按 `i18n:*` 权限串鉴权（控制台 `@ss.hasPermi` + 角色菜单）；控制台初始化脚本预置「国际化管理员/国际化编辑/国际化译员」三个角色，译员仅可维护与审校译文，编辑不能操作应急总闸；词条、译文、命名空间、语言、规则、映射、导入导出、发布/回滚/应急的全部写操作都会写入审计日志（操作人来自 `X-Operator`，控制台自动补登录用户名）。控制台默认开启 `require-reviewed=true`，存在未审校译文时发布会校验失败。

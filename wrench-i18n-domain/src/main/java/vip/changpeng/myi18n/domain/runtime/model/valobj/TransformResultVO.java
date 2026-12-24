@@ -28,5 +28,14 @@ public class TransformResultVO {
     private int missingCount;
     @Builder.Default
     private List<String> missingKeys = new ArrayList<>();
+    @Builder.Default
+    private List<String> resolvedKeys = new ArrayList<>();
+    private int mappingHits;
+    private int formatHits;
+    private Long ruleId;
+    private String ruleName;
+    private String mode;
+    @Builder.Default
+    private List<String> namespaces = new ArrayList<>();
     private long elapsedMs;
 }

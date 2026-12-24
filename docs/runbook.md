@@ -40,6 +40,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `wrench.i18n.control.release.default-locale` | `zh-CN` | 默认语言 |
 | `wrench.i18n.control.release.materialize-fallback` | `true` | 构建时把回退译文物化进分片 |
 | `wrench.i18n.control.release.require-reviewed` | `true` | 是否要求译文必须 REVIEWED 才能发布（控制台默认开启） |
+| `wrench.i18n.control.simulate.sidecar-url` / `timeout-ms` | `http://127.0.0.1:18080` / `3000` | 控制台「转换模拟器」调用的数据面地址与超时；需与控制台配套升级数据面以提供 `/inner/v1/simulate` |
 | `wrench.i18n.control.release.max-shard-keys` / `max-shard-bytes` | `5000` / `524288` | 分片上限 |
 | `wrench.i18n.control.release.retention-versions` | `5` | 数据面本地保留版本数 |
 

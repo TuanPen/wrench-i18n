@@ -52,6 +52,15 @@ public class RewriteFilter {
                 .markersResolved(session.getMarkersResolved())
                 .missingCount(session.getMissingCount())
                 .missingKeys(session.getMissingKeys() == null ? List.of() : List.copyOf(session.getMissingKeys()))
+                .resolvedKeys(session.getResolvedKeys() == null ? List.of() : List.copyOf(session.getResolvedKeys()))
+                .mappingHits(session.getMappingHits())
+                .formatHits(session.getFormatHits())
+                .ruleId(session.getDecision() == null ? null : session.getDecision().getRuleId())
+                .ruleName(session.getDecision() == null ? null : session.getDecision().getRuleName())
+                .mode(session.getDecision() == null || session.getDecision().getMode() == null
+                        ? null : session.getDecision().getMode().name())
+                .namespaces(session.getDecision() == null || session.getDecision().getNamespaces() == null
+                        ? List.of() : List.copyOf(session.getDecision().getNamespaces()))
                 .elapsedMs(elapsedMs)
                 .build();
     }
@@ -68,6 +77,15 @@ public class RewriteFilter {
                 .markersResolved(session.getMarkersResolved())
                 .missingCount(session.getMissingCount())
                 .missingKeys(session.getMissingKeys() == null ? List.of() : List.copyOf(session.getMissingKeys()))
+                .resolvedKeys(session.getResolvedKeys() == null ? List.of() : List.copyOf(session.getResolvedKeys()))
+                .mappingHits(session.getMappingHits())
+                .formatHits(session.getFormatHits())
+                .ruleId(session.getDecision() == null ? null : session.getDecision().getRuleId())
+                .ruleName(session.getDecision() == null ? null : session.getDecision().getRuleName())
+                .mode(session.getDecision() == null || session.getDecision().getMode() == null
+                        ? null : session.getDecision().getMode().name())
+                .namespaces(session.getDecision() == null || session.getDecision().getNamespaces() == null
+                        ? List.of() : List.copyOf(session.getDecision().getNamespaces()))
                 .elapsedMs(elapsedMs)
                 .build();
     }

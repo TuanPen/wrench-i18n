@@ -38,6 +38,7 @@ public class FormatFilter {
                 String formatted = formatService.format(value, fieldFormat.getFormatKey(),
                         fieldFormat.getTimezone(), locale);
                 if (formatted != null && !formatted.equals(value)) {
+                    session.setFormatHits(session.getFormatHits() + 1);
                     return RewriteValueVO.changed(formatted);
                 }
             } catch (RuntimeException ignored) {

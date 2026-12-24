@@ -36,6 +36,10 @@ public class TransformSessionEntity {
     private int missingCount;
     @Builder.Default
     private List<String> missingKeys = new ArrayList<>();
+    private int mappingHits;
+    private int formatHits;
+    @Builder.Default
+    private List<String> resolvedKeys = new ArrayList<>();
 
     public boolean active() {
         return !terminated;

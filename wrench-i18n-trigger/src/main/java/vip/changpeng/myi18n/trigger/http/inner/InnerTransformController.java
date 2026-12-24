@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,6 +17,8 @@ import vip.changpeng.myi18n.api.dto.inner.LocaleResolveResultDTO;
 import vip.changpeng.myi18n.api.dto.inner.SidecarStatusDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformCommandDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformResultDTO;
+import vip.changpeng.myi18n.api.dto.admin.SimulateRequestDTO;
+import vip.changpeng.myi18n.api.dto.admin.SimulateResultDTO;
 import vip.changpeng.myi18n.cases.runtime.ISnapshotCase;
 import vip.changpeng.myi18n.cases.runtime.ITransformCase;
 
@@ -79,6 +82,52 @@ public class InnerTransformController {
         }
         byte[] responseBody = result.isChanged() && result.getBody() != null ? result.getBody() : new byte[0];
         return ResponseEntity.ok().headers(headers).body(responseBody);
+    }
+
+    @PostMapping("/simulate")
+    public SimulateResultDTO simulate(@RequestBody SimulateRequestDTO request) {
+        byte[] bodyBytes = (request.getBody() == null ? "" : request.getBody())
+                .getBytes(StandardCharsets.UTF_8);
+        TransformCommandDTO command = TransformCommandDTO.builder()
+                .requestId("simulate")
+                .route(blankToNull(request.getRoute()))
+                .responseStatus(request.getResponseStatus())
+                .contentType(request.getContentType() == null || request.getContentType().isBlank()
+                        ? "application/json" : request.getContentType())
+                .contentEncoding("identity")
+                .optOut(Boolean.TRUE.equals(request.getOptOut()))
+                .explicitLocale(blankToNull(request.getLocale()))
+                .userLocale(blankToNull(request.getUserLocale()))
+                .cookieLocale(blankToNull(request.getCookieLocale()))
+                .acceptLanguage(blankToNull(request.getAcceptLanguage()))
+                .routeDefaultLocale(blankToNull(request.getRouteDefaultLocale()))
+                .body(bodyBytes)
+                .build();
+        TransformResultDTO result = transformCase.transform(command);
+        String finalBody = result.isChanged() && result.getBody() != null
+                ? new String(result.getBody(), StandardCharsets.UTF_8)
+                : new String(bodyBytes, StandardCharsets.UTF_8);
+        return SimulateResultDTO.builder()
+                .changed(result.isChanged())
+                .verdict(result.getVerdict())
+                .locale(result.getLocale())
+                .version(result.getVersion())
+                .body(finalBody)
+                .setHeaders(result.getSetHeaders() == null ? new LinkedHashMap<>() : result.getSetHeaders())
+                .addVary(result.getAddVary() == null ? new java.util.ArrayList<>() : result.getAddVary())
+                .removeHeaders(result.getRemoveHeaders() == null ? new java.util.ArrayList<>() : result.getRemoveHeaders())
+                .markersResolved(result.getMarkersResolved())
+                .missingCount(result.getMissingCount())
+                .missingKeys(result.getMissingKeys() == null ? new java.util.ArrayList<>() : result.getMissingKeys())
+                .resolvedKeys(result.getResolvedKeys() == null ? new java.util.ArrayList<>() : result.getResolvedKeys())
+                .mappingHits(result.getMappingHits())
+                .formatHits(result.getFormatHits())
+                .ruleId(result.getRuleId())
+                .ruleName(result.getRuleName())
+                .mode(result.getMode())
+                .namespaces(result.getNamespaces() == null ? new java.util.ArrayList<>() : result.getNamespaces())
+                .elapsedMs(result.getElapsedMs())
+                .build();
     }
 
     @RequestMapping(path = "/locale/resolve", method = {RequestMethod.GET, RequestMethod.POST})
@@ -170,5 +219,9 @@ public class InnerTransformController {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

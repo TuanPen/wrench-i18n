@@ -29,6 +29,7 @@ public class MappingFilter {
                 }
                 String target = index.find(value, chain);
                 if (target != null && !target.equals(value)) {
+                    session.setMappingHits(session.getMappingHits() + 1);
                     return RewriteValueVO.changed(target);
                 }
             }
@@ -42,6 +43,7 @@ public class MappingFilter {
                 }
                 String target = index.find(value, chain);
                 if (target != null && !target.equals(value)) {
+                    session.setMappingHits(session.getMappingHits() + 1);
                     return RewriteValueVO.changed(target);
                 }
             }

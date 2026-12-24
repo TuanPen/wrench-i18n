@@ -89,6 +89,13 @@ public class TransformCaseImpl implements ITransformCase {
                 .markersResolved(result.getMarkersResolved())
                 .missingCount(result.getMissingCount())
                 .missingKeys(result.getMissingKeys() == null ? new ArrayList<>() : new ArrayList<>(result.getMissingKeys()))
+                .resolvedKeys(result.getResolvedKeys() == null ? new ArrayList<>() : new ArrayList<>(result.getResolvedKeys()))
+                .mappingHits(result.getMappingHits())
+                .formatHits(result.getFormatHits())
+                .ruleId(result.getRuleId())
+                .ruleName(result.getRuleName())
+                .mode(result.getMode())
+                .namespaces(result.getNamespaces() == null ? new ArrayList<>() : new ArrayList<>(result.getNamespaces()))
                 .elapsedMs(result.getElapsedMs())
                 .build();
     }

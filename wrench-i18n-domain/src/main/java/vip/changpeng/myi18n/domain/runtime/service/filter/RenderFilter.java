@@ -119,6 +119,9 @@ public class RenderFilter {
                 return missingText(session, namespace, key);
             }
             session.setMarkersResolved(session.getMarkersResolved() + 1);
+            if (session.getResolvedKeys() != null) {
+                session.getResolvedKeys().add(key);
+            }
             return rendered;
         } catch (RuntimeException e) {
             recordMissing(session, namespace, key);
