@@ -42,7 +42,22 @@ public class I18nExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public Response<Void> handleException(Exception e) {
+        if (isAccessDenied(e)) {
+            return Response.fail(ResponseCode.FORBIDDEN);
+        }
         log.error("unexpected error", e);
         return Response.fail(ResponseCode.SYSTEM_ERROR);
+    }
+
+    private static boolean isAccessDenied(Throwable e) {
+        Throwable current = e;
+        while (current != null) {
+            String name = current.getClass().getSimpleName();
+            if ("AccessDeniedException".equals(name) || "AuthorizationDeniedException".equals(name)) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 }

@@ -86,7 +86,22 @@
 
 ---
 
-## 7. 证据索引
+## 8. 第一阶段实施进度（2026-12-24）
+
+| 编号 | 状态 | 落地内容 |
+|---|---|---|
+| AR-1 | ✅ 已完成 | `SnapshotManageServiceImpl` 同版本比对 `manifestChecksum`，不一致强制重载；补充 4 个单测 |
+| AR-2 | ✅ 已完成 | 管理接口 `@PreAuthorize('i18n:*')`；预置国际化管理员/编辑/译员角色与按钮菜单；全部配置写操作与导入导出写审计；应急开启原因必填；生产 profile 启动校验弱密钥/空内部令牌/默认管理员密码 |
+| AR-3 | ✅ 已完成 | 控制台与数据面接入 Actuator + Micrometer Prometheus，暴露健康检查与转换/快照/缺词指标 |
+| PM-1 | ✅ 已完成 | 词条 CSV/JSON 导出与导入（覆盖开关）、批量审校、批量废弃、按语言复制译文；前端选择列与操作按钮 |
+| PM-2 | ✅ 部分完成 | 发布默认开启 `require-reviewed` 强制审校；新增版本差异接口与控制台版本对比弹窗（发布前草稿对比与审批流留待第二阶段） |
+| PM-3 | ✅ 已完成 | 数据面缺词内存聚合 + 15s 定时上报；`i18n_missing_key_stat` 表；控制台「缺失词条」看板 |
+| PM-5 | ✅ 部分完成 | 应急总闸开启原因必填并写入审计、前端输入原因；全局顶部应急横幅与到期提醒留待第二阶段 |
+| 其他 | 待排期 | PM-4 转换模拟器、PM-6/7/8、AR-4~AR-9（按路线图第二/三阶段） |
+
+---
+
+## 9. 证据索引
 
 - 快照刷新逻辑：`wrench-i18n-domain/src/main/java/vip/changpeng/myi18n/domain/runtime/service/snapshot/SnapshotManageServiceImpl.java`
 - 应急策略与准入/渲染：`.../domain/runtime/service/emergency/EmergencyFallbackPolicy.java`、`.../filter/AdmissionFilter.java`、`.../filter/RenderFilter.java`

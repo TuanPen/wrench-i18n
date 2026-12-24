@@ -32,5 +32,7 @@ public class TransformResultDTO {
     private List<String> removeHeaders = new ArrayList<>();
     private int markersResolved;
     private int missingCount;
+    @Builder.Default
+    private List<String> missingKeys = new ArrayList<>();
     private long elapsedMs;
 }

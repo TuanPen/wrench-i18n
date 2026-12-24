@@ -5,6 +5,9 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 一次转换的结果；未改动时 body 为空数组（由调用方保留原响应）。
  */
@@ -23,5 +26,7 @@ public class TransformResultVO {
     private HeaderDeltaVO delta = HeaderDeltaVO.empty();
     private int markersResolved;
     private int missingCount;
+    @Builder.Default
+    private List<String> missingKeys = new ArrayList<>();
     private long elapsedMs;
 }

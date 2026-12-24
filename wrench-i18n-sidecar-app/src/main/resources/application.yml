@@ -5,6 +5,18 @@ spring:
   application:
     name: wrench-i18n-sidecar
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    tags:
+      application: wrench-i18n-sidecar
+
 wrench:
   i18n:
     sidecar:
@@ -34,6 +46,9 @@ wrench:
         emergency-locale: en-US # 应急总闸开启时统一渲染的目标语言
         job-timeout-ms: 30
         worker-threads: 0      # 0 = CPU * 2
+      missing-report:
+        enabled: true
+        interval-ms: 15000
       proxy:
         enabled: true
         connect-timeout-ms: 1000

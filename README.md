@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.5.16 · Maven 多模块
-- 当前进度：**M0–M3 已完成**（`mvn package` 通过，61 个单测通过；控制面/数据面/代理壳冒烟通过）；另交付 `Dockerfile`、运维手册与可选的 Spring Cloud Gateway 薄钩子模块；不包含旧项目兼容/迁移
+- 当前进度：**M0–M3 已完成**（`mvn package` 通过，73 个单测通过；控制面/数据面/代理壳冒烟通过）；另交付 `Dockerfile`、运维手册与可选的 Spring Cloud Gateway 薄钩子模块；不包含旧项目兼容/迁移
 
 ## 设计决策
 
@@ -42,7 +42,7 @@ wrench-i18n/
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 61 个：共享内核 25 + 领域 24 + 用例 2 + 基础设施 3 + gateway-hook 7）
+# 1) 编译并运行单测（当前 73 个）
 mvn test
 
 # 2) 打包数据面启动壳
@@ -66,6 +66,8 @@ curl -s http://127.0.0.1:18080/inner/v1/status
 - 分片按 `(namespace, locale, bucket)` 惰性加载并受 `index.memory-budget-mb` LRU 限制；升级/回滚/应急总闸在下一次轮询自动生效，无需重启。
 - 应急总闸开启时不再透传原文：忽略请求语言与规则门禁，统一按 `transform.emergency-locale`（默认 `en-US`）渲染标记与字段映射/格式化，缺词降级为可读 key，不返回 `$i18n{...}` 原始标记。
 - 转换失败一律原样透传：未就绪返回 `degraded`，不可翻译/已带 `X-I18n-Applied`/请求 `X-I18n: off`/超限/压缩/非 JSON 返回 `skip`，无标记且无字段规则返回 `miss`；命中返回 `hit` + 新 body + 头改写说明。
+- 缺失词条统计：渲染缺词时按 `namespace|key|locale` 在内存累计，`missing-report.interval-ms`（默认 15s）批量上报 `POST /inner/v1/distribution/missing-keys`，控制台落 `i18n_missing_key_stat` 并在「缺失词条」页展示。
+- 可观测：数据面暴露 `/actuator/health`、`/actuator/metrics`、`/actuator/prometheus`，含 `wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_transform_missing_total`、`wrench_i18n_snapshot_ready/version/emergency`、`wrench_i18n_snapshot_refresh_total{result}`。
 
 ## M3 代理接入
 
@@ -106,8 +108,13 @@ wrench:
 | GET/PUT | `/rules` | 规则集读取 / 整表保存（顺序即优先级，遮蔽冲突拦截） |
 | GET/PUT/DELETE | `/mapping-sets` | 映射集（精确值，重复冲突拦截） |
 | POST | `/releases/validate`、`/releases/publish`、`/releases/{version}/rollback` | 校验 / 发布 / 回滚（指针 CAS） |
-| GET | `/releases`、`/releases/{version}`、`/pointer`、`/audits` | 版本、指针、审计查询 |
-| POST | `/pointer/emergency-disable`、`/pointer/emergency-enable` | 应急总闸 |
+| GET | `/releases`、`/releases/{version}`、`/releases/diff?from=&to=`、`/pointer`、`/audits` | 版本、版本差异、指针、审计查询 |
+| GET/POST | `/keys/export?format=csv\|json`、`/keys/import` | 词条导出/导入（CSV/JSON，multipart，`overwrite` 控制覆盖） |
+| POST | `/keys/batch/review`、`/keys/batch/deprecate`、`/keys/batch/copy-translations` | 批量审校、批量废弃、按语言复制译文 |
+| GET | `/missing-keys` | 线上缺失词条统计（按次数倒序） |
+| POST | `/pointer/emergency-disable?reason=...`、`/pointer/emergency-enable` | 应急总闸（开启必须填写原因，原因写入审计） |
+
+权限与审计：管理接口按 `i18n:*` 权限串鉴权（控制台 `@ss.hasPermi` + 角色菜单）；控制台初始化脚本预置「国际化管理员/国际化编辑/国际化译员」三个角色，译员仅可维护与审校译文，编辑不能操作应急总闸；词条、译文、命名空间、语言、规则、映射、导入导出、发布/回滚/应急的全部写操作都会写入审计日志（操作人来自 `X-Operator`，控制台自动补登录用户名）。控制台默认开启 `require-reviewed=true`，存在未审校译文时发布会校验失败。
 
 操作人通过请求头 `X-Operator` 传入（默认 `admin`）。数据面分发接口：`GET /inner/v1/distribution/{pointer|manifests/{version}|blobs/{sha256}}`（`X-Internal-Token`，与 `I18N_INTERNAL_TOKEN` 对应）。
 

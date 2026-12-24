@@ -12,6 +12,7 @@ public enum ResponseCode {
 
     ILLEGAL_PARAMETER("4000", "illegal parameter"),
     UNAUTHORIZED("4001", "unauthorized"),
+    FORBIDDEN("4003", "forbidden"),
     NOT_FOUND("4004", "resource not found"),
     CONFLICT("4009", "resource conflict"),
 

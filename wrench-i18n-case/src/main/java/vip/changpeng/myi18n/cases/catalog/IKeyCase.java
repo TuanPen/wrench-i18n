@@ -1,5 +1,7 @@
 package vip.changpeng.myi18n.cases.catalog;
 
+import vip.changpeng.myi18n.api.dto.admin.KeyBatchResultDTO;
+import vip.changpeng.myi18n.api.dto.admin.KeyImportResultDTO;
 import vip.changpeng.myi18n.api.dto.admin.KeyResponseDTO;
 import vip.changpeng.myi18n.api.dto.admin.KeySaveRequestDTO;
 import vip.changpeng.myi18n.api.dto.admin.TranslationUpsertRequestDTO;
@@ -19,4 +21,12 @@ public interface IKeyCase {
     KeyResponseDTO review(Long keyId, String locale, String operator);
 
     KeyResponseDTO deprecate(Long keyId, String operator);
+
+    KeyImportResultDTO importKeys(List<KeySaveRequestDTO> keys, boolean overwrite, String operator);
+
+    KeyBatchResultDTO batchReview(List<Long> ids, String locale, String operator);
+
+    KeyBatchResultDTO batchDeprecate(List<Long> ids, String operator);
+
+    KeyBatchResultDTO copyTranslations(List<Long> ids, String fromLocale, String toLocale, String operator);
 }

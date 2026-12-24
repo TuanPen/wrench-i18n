@@ -8,6 +8,9 @@ import vip.changpeng.myi18n.domain.runtime.model.aggregate.CompiledSnapshotAggre
 import vip.changpeng.myi18n.domain.runtime.model.valobj.LocaleContextVO;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.RuleDecisionVO;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 单次请求的转换上下文；请求内固定一个快照版本。
  */
@@ -31,6 +34,8 @@ public class TransformSessionEntity {
     private boolean bodyChanged;
     private int markersResolved;
     private int missingCount;
+    @Builder.Default
+    private List<String> missingKeys = new ArrayList<>();
 
     public boolean active() {
         return !terminated;

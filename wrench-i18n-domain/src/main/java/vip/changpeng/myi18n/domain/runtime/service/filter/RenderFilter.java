@@ -108,21 +108,30 @@ public class RenderFilter {
             }
         }
         if (template == null) {
-            session.setMissingCount(session.getMissingCount() + 1);
+            recordMissing(session, namespace, key);
             return missingText(session, namespace, key);
         }
         try {
             Map<String, Object> args = token.getArgs() == null ? Map.of() : token.getArgs();
             String rendered = template.render(args, LocaleTagVO.parse(templateLocale));
             if (rendered == null) {
-                session.setMissingCount(session.getMissingCount() + 1);
+                recordMissing(session, namespace, key);
                 return missingText(session, namespace, key);
             }
             session.setMarkersResolved(session.getMarkersResolved() + 1);
             return rendered;
         } catch (RuntimeException e) {
-            session.setMissingCount(session.getMissingCount() + 1);
+            recordMissing(session, namespace, key);
             return missingText(session, namespace, key);
+        }
+    }
+
+    private void recordMissing(TransformSessionEntity session, String namespace, String key) {
+        session.setMissingCount(session.getMissingCount() + 1);
+        String locale = session.getLocaleContext() == null || session.getLocaleContext().getResolved() == null
+                ? "" : session.getLocaleContext().getResolved();
+        if (session.getMissingKeys() != null) {
+            session.getMissingKeys().add(namespace + "|" + key + "|" + locale);
         }
     }
 

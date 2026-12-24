@@ -39,7 +39,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` / `MINIO_REGION` | `http://127.0.0.1:9000` 等 | `s3` 模式使用 |
 | `wrench.i18n.control.release.default-locale` | `zh-CN` | 默认语言 |
 | `wrench.i18n.control.release.materialize-fallback` | `true` | 构建时把回退译文物化进分片 |
-| `wrench.i18n.control.release.require-reviewed` | `false` | 是否要求译文必须 REVIEWED 才能发布 |
+| `wrench.i18n.control.release.require-reviewed` | `true` | 是否要求译文必须 REVIEWED 才能发布（控制台默认开启） |
 | `wrench.i18n.control.release.max-shard-keys` / `max-shard-bytes` | `5000` / `524288` | 分片上限 |
 | `wrench.i18n.control.release.retention-versions` | `5` | 数据面本地保留版本数 |
 
@@ -60,6 +60,8 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `index.retention-versions` | `5` | 本地保留快照版本数 |
 | `transform.default-locale` | `zh-CN` | 无快照/无法协商时的兜底语言 |
 | `transform.emergency-locale` | `en-US` | 应急总闸开启时统一渲染的目标语言（不返回原始标记） |
+| `missing-report.enabled` / `interval-ms` | `true` / `15000` | 缺失词条统计上报开关与周期 |
+| `management.endpoints.web.exposure.include` | `health,info,metrics,prometheus` | Actuator 暴露端点（生产建议仅内网访问） |
 | `proxy.enabled` | `true` | 是否开启代理入口 |
 | `proxy.connect-timeout-ms` / `read-timeout-ms` | `1000` / `5000` | 上游连接/读取超时 |
 | `proxy.max-request-bytes` | `1048576` | 转发请求体上限，超过返回 413 |
@@ -121,7 +123,8 @@ curl -s -X POST "$B/api/v1/admin/releases/publish?note=release%20v2" -H "Authori
 # 回滚到指定 READY 版本
 curl -s -X POST "$B/api/v1/admin/releases/1/rollback" -H "Authorization: Bearer $TOKEN" -H "X-Operator: alice"
 # 应急总闸：数据面下一轮轮询后忽略请求语言与规则，统一按默认语言 en-US 渲染（不返回原始标记），不依赖新发布
-curl -s -X POST "$B/api/v1/admin/pointer/emergency-disable" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
+# 开启必须传 reason（写入审计），关闭可不传
+curl -s -X POST "$B/api/v1/admin/pointer/emergency-disable?reason=rule-misconfig" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
 curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "Authorization: Bearer $TOKEN" -H "X-Operator: ops"
 ```
 
@@ -141,9 +144,16 @@ curl -s http://127.0.0.1:8080/api/v1/admin/releases -H "Authorization: Bearer $T
 
 `/inner/v1/status` 字段：`ready`、`version`、`emergencyDisabled`、`defaultLocale`、`manifestChecksum`、`shardCount`、`keyCount`、`ruleCount`、`mappingSetCount`、`loadedShardCount`、`lastRefreshAt`、`lastError`。
 
+```bash
+# Actuator 与 Prometheus（数据面 18080、控制台 8080 均开启，health/prometheus 匿名可访问，生产用内网限制）
+curl -s http://127.0.0.1:18080/actuator/health
+curl -s http://127.0.0.1:18080/actuator/prometheus | grep wrench_i18n
+curl -s http://127.0.0.1:8080/actuator/prometheus | grep -E "jvm_|http_server"
+```
+
 ## 6. 监控与告警建议
 
-当前未内置指标端点，采用「状态接口轮询 + 日志关键字 + 网关/上游指标」组合；建议采集周期 10–15s。
+已接入 Actuator + Micrometer（Prometheus 格式）：系统健康、JVM/HTTP 指标、转换判定与耗时、缺失词条统计、快照版本/就绪/刷新结果。建议采集周期 10–15s，重点看板：`wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_snapshot_ready`、`wrench_i18n_snapshot_version`、`wrench_i18n_snapshot_refresh_total{result="failure"}`、`wrench_i18n_transform_missing_total`。
 
 | 告警 | 判定 | 级别 | 处置 |
 |---|---|---|---|
@@ -184,8 +194,8 @@ curl -s http://127.0.0.1:8080/api/v1/admin/releases -H "Authorization: Bearer $T
 
 ## 9. 安全清单
 
-- `I18N_INTERNAL_TOKEN` 必须随机且仅控制面/数据面知晓；不要提交到仓库。
-- 数据面默认监听回环；远程模式需用内网/安全组限制仅网关可达，不要暴露公网。
-- 管理接口（`/api/v1/admin/**`）由控制台登录鉴权保护：生产须限制控制台来源网段、修改默认管理员密码与 `TOKEN_SECRET`，并保留操作人 `X-Operator` 审计；若自行装配核心库，需自行补齐鉴权。
+- `I18N_INTERNAL_TOKEN` 必须随机且仅控制面/数据面知晓；不要提交到仓库；生产环境未设置时控制台启动失败。
+- 数据面默认监听回环；远程模式需用内网/安全组限制仅网关可达，不要暴露公网；`/actuator/prometheus` 与 `/actuator/health` 同样仅内网开放。
+- 权限模型：预置角色「国际化管理员（全部）/国际化编辑（配置+发布回滚）/国际化译员（仅译文编辑与审校）」，管理接口通过 `i18n:*` 权限串鉴权；所有配置写操作、发布/回滚/应急（含原因）均写审计日志。默认账号 `admin/admin123` 在生产 profile 启动时会被拦截；同时校验 `TOKEN_SECRET` 非默认与 `I18N_INTERNAL_TOKEN` 非空。
 - 分发接口 `GET /inner/v1/distribution/**` 已校验 `X-Internal-Token`；控制面端口不要直接暴露公网。
 - 数据库、Redis 等基础设施凭据不要写入仓库或镜像，定期轮换并限制来源网段。

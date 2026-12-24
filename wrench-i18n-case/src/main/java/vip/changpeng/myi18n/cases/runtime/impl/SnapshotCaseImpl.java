@@ -2,6 +2,10 @@ package vip.changpeng.myi18n.cases.runtime.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import vip.changpeng.myi18n.api.dto.inner.SidecarStatusDTO;
@@ -16,9 +20,12 @@ import vip.changpeng.myi18n.domain.runtime.service.snapshot.ISnapshotManageServi
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class SnapshotCaseImpl implements ISnapshotCase {
+public class SnapshotCaseImpl implements ISnapshotCase, InitializingBean {
 
     private final ISnapshotManageService snapshotManageService;
+
+    @Autowired(required = false)
+    private MeterRegistry meterRegistry;
 
     @Value("${wrench.i18n.sidecar.instance-id:local}")
     private String instanceId;
@@ -49,14 +56,36 @@ public class SnapshotCaseImpl implements ISnapshotCase {
 
     @Override
     public void refresh() {
+        long start = System.nanoTime();
         SnapshotSyncOptionsVO options = SnapshotSyncOptionsVO.builder()
                 .memoryBudgetBytes(Math.max(1, memoryBudgetMb) * 1024L * 1024L)
                 .retentionVersions(retentionVersions)
                 .build();
         try {
             snapshotManageService.refresh(options);
+            if (meterRegistry != null) {
+                meterRegistry.counter("wrench.i18n.snapshot.refresh", "result", "success").increment();
+                meterRegistry.timer("wrench.i18n.snapshot.refresh.duration")
+                        .record(System.nanoTime() - start, java.util.concurrent.TimeUnit.NANOSECONDS);
+            }
         } catch (RuntimeException e) {
+            if (meterRegistry != null) {
+                meterRegistry.counter("wrench.i18n.snapshot.refresh", "result", "failure").increment();
+            }
             log.warn("snapshot refresh failed, keep current version: {}", e.getMessage());
         }
+    }
+
+    @Override
+    public void afterPropertiesSet() {
+        if (meterRegistry == null) {
+            return;
+        }
+        Gauge.builder("wrench.i18n.snapshot.ready", snapshotManageService,
+                service -> service.state().isReady() ? 1 : 0).register(meterRegistry);
+        Gauge.builder("wrench.i18n.snapshot.version", snapshotManageService,
+                service -> service.state().getVersion()).register(meterRegistry);
+        Gauge.builder("wrench.i18n.snapshot.emergency", snapshotManageService,
+                service -> service.state().isEmergencyDisabled() ? 1 : 0).register(meterRegistry);
     }
 }

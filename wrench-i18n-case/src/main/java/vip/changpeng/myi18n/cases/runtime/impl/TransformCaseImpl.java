@@ -1,11 +1,15 @@
 package vip.changpeng.myi18n.cases.runtime.impl;
 
 import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import vip.changpeng.myi18n.api.dto.inner.LocaleResolveResultDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformCommandDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformResultDTO;
+import vip.changpeng.myi18n.cases.runtime.IMissingKeyCollector;
 import vip.changpeng.myi18n.cases.runtime.ITransformCase;
 import vip.changpeng.myi18n.domain.runtime.model.entity.TransformCommandEntity;
 import vip.changpeng.myi18n.domain.runtime.model.valobj.HeaderDeltaVO;
@@ -18,6 +22,7 @@ import vip.changpeng.myi18n.domain.runtime.service.snapshot.ISnapshotManageServi
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 转换用例：协议 DTO <-> 领域命令转换，配置项在此注入。
@@ -36,6 +41,10 @@ public class TransformCaseImpl implements ITransformCase {
     private String defaultLocale;
     @Value("${wrench.i18n.sidecar.transform.emergency-locale:en-US}")
     private String emergencyLocale;
+    @Autowired(required = false)
+    private MeterRegistry meterRegistry;
+    @Resource
+    private IMissingKeyCollector missingKeyCollector;
 
     @Override
     public TransformResultDTO transform(TransformCommandDTO dto) {
@@ -62,6 +71,11 @@ public class TransformCaseImpl implements ITransformCase {
                 .emergencyLocale(emergencyLocale)
                 .build();
         TransformResultVO result = transformService.transform(command);
+        recordMetrics(result);
+        if (missingKeyCollector != null && result.getMissingKeys() != null
+                && !result.getMissingKeys().isEmpty()) {
+            missingKeyCollector.record(result.getMissingKeys());
+        }
         HeaderDeltaVO delta = result.getDelta() == null ? HeaderDeltaVO.empty() : result.getDelta();
         return TransformResultDTO.builder()
                 .changed(result.isChanged())
@@ -74,8 +88,21 @@ public class TransformCaseImpl implements ITransformCase {
                 .removeHeaders(new ArrayList<>(delta.getRemoveHeaders()))
                 .markersResolved(result.getMarkersResolved())
                 .missingCount(result.getMissingCount())
+                .missingKeys(result.getMissingKeys() == null ? new ArrayList<>() : new ArrayList<>(result.getMissingKeys()))
                 .elapsedMs(result.getElapsedMs())
                 .build();
+    }
+
+    private void recordMetrics(TransformResultVO result) {
+        if (meterRegistry == null || result == null) {
+            return;
+        }
+        String verdict = result.getVerdict() == null ? "unknown" : result.getVerdict();
+        meterRegistry.counter("wrench.i18n.transform", "verdict", verdict).increment();
+        if (result.getMissingCount() > 0) {
+            meterRegistry.counter("wrench.i18n.transform.missing").increment(result.getMissingCount());
+        }
+        meterRegistry.timer("wrench.i18n.transform.duration").record(result.getElapsedMs(), TimeUnit.MILLISECONDS);
     }
 
     @Override

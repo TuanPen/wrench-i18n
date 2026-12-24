@@ -51,6 +51,7 @@ public class RewriteFilter {
                 .delta(delta)
                 .markersResolved(session.getMarkersResolved())
                 .missingCount(session.getMissingCount())
+                .missingKeys(session.getMissingKeys() == null ? List.of() : List.copyOf(session.getMissingKeys()))
                 .elapsedMs(elapsedMs)
                 .build();
     }
@@ -66,6 +67,7 @@ public class RewriteFilter {
                 .delta(HeaderDeltaVO.empty())
                 .markersResolved(session.getMarkersResolved())
                 .missingCount(session.getMissingCount())
+                .missingKeys(session.getMissingKeys() == null ? List.of() : List.copyOf(session.getMissingKeys()))
                 .elapsedMs(elapsedMs)
                 .build();
     }
