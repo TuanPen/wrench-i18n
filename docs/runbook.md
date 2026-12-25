@@ -45,6 +45,8 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `wrench.i18n.control.release.require-approval` | `false` | 发布审批开关（控制台 `I18N_REQUIRE_APPROVAL`）；开启后发布必须携带已通过的 `approvalId`，审批人不能与申请人相同 |
 | `console.maintenance.enabled` / `interval-ms` / `initial-delay-ms` | `true` / `10000` / `15000` | 控制台维护任务（定时发布扫描、应急总闸到期自动恢复）；多实例控制台只应在一个实例开启 `enabled=true` |
 | `wrench.i18n.control.simulate.sidecar-url` / `timeout-ms` | `http://127.0.0.1:18080` / `3000` | 控制台「转换模拟器」调用的数据面地址与单次超时（环境变量 `I18N_SIDECAR_URL` / `I18N_SIMULATE_TIMEOUT_MS`）；需与控制台配套升级数据面以提供 `/inner/v1/simulate` |
+| `wrench.i18n.control.collab.mt.endpoint` / `api-key` / `timeout-ms` | 空 / 空 / `3000` | 机翻 HTTP 接口（`I18N_MT_ENDPOINT` / `I18N_MT_API_KEY` / `I18N_MT_TIMEOUT_MS`）；请求 `{sourceLocale,targetLocale,texts}`，响应 `{translations:[]}`；为空时仅返回未配置错误，机翻结果必须人工审校 |
+| `wrench.i18n.control.release.scope` | `default` | 未传 `scope` 参数时的默认发布作用域；控制面支持 `/api/v1/admin/scopes` 维护多作用域 |
 | `wrench.i18n.control.simulate.connect-timeout-ms` / `max-retries` / `retry-backoff-ms` | `1000` / `2` / `100` | 模拟接口连接超时、失败重试次数（仅超时/连接失败/429/5xx 重试，总尝试 1+max-retries）与线性退避基数；默认最坏耗时约 9.3s，前端请求超时 15s |
 | `wrench.i18n.control.release.max-shard-keys` / `max-shard-bytes` | `5000` / `524288` | 分片上限 |
 | `wrench.i18n.control.release.retention-versions` | `5` | 数据面本地保留版本数 |
@@ -58,6 +60,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `instance-id` | `local` | 实例标识，用于状态观测与版本收敛 |
 | `data-dir` | `./data/i18n` | 本地缓存目录（`pointer.json`、`manifests/`、`blobs/`） |
 | `internal-token` | 空 | 与控制面 `I18N_INTERNAL_TOKEN` 一致；配置后 `/inner/v1/{transform,simulate,status,locale/resolve}` 需 `X-Internal-Token`，缺失/不一致返回 401；未配置时生产 profile 拒绝启动并告警 |
+| `release-scope` | `default` | 数据面绑定的发布作用域（环境变量 `I18N_RELEASE_SCOPE`），多品牌/租户部署时每个实例指向对应 scope |
 | `distribution.base-url` | `http://127.0.0.1:8080` | 控制面地址（控制台服务）；远程模式指向控制台内网地址 |
 | `distribution.connect-timeout-ms` / `read-timeout-ms` | `200` / `3000` | 分发调用超时 |
 | `poll.enabled` / `poll.interval-ms` / `poll.jitter-ms` | `true` / `10000` / `3000` | 版本轮询 |

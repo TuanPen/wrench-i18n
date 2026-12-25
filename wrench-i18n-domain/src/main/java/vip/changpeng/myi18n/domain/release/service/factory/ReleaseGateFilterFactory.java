@@ -2,6 +2,7 @@ package vip.changpeng.myi18n.domain.release.service.factory;
 
 import org.springframework.stereotype.Component;
 import vip.changpeng.myi18n.domain.release.service.filter.IReleaseGateFilter;
+import vip.changpeng.myi18n.domain.release.service.filter.GlossaryConsistencyGateFilter;
 import vip.changpeng.myi18n.domain.release.service.filter.KeyReferenceGateFilter;
 import vip.changpeng.myi18n.domain.release.service.filter.LocaleFallbackGateFilter;
 import vip.changpeng.myi18n.domain.release.service.filter.MappingConflictGateFilter;
@@ -24,8 +25,9 @@ public class ReleaseGateFilterFactory {
                                     MappingConflictGateFilter f3,
                                     RuleShadowGateFilter f4,
                                     TranslationCompletenessGateFilter f5,
-                                    ShardSizeGateFilter f6) {
-        this.filters = List.of(f1, f2, f3, f4, f5, f6);
+                                    ShardSizeGateFilter f6,
+                                    GlossaryConsistencyGateFilter f7) {
+        this.filters = List.of(f1, f2, f3, f4, f5, f6, f7);
     }
 
     public List<IReleaseGateFilter> chain() {

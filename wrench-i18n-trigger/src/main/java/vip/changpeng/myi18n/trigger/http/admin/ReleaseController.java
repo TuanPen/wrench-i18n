@@ -31,48 +31,53 @@ public class ReleaseController {
 
     @PostMapping("/releases/validate")
     @PreAuthorize("@ss.hasPermi('i18n:release:publish')")
-    public Response<ValidationReportDTO> validate() {
-        return Response.ok(releaseCase.validate());
+    public Response<ValidationReportDTO> validate(@RequestParam(required = false) String scope) {
+        return Response.ok(releaseCase.validate(scope));
     }
 
     @PostMapping("/releases/publish")
     @PreAuthorize("@ss.hasPermi('i18n:release:publish')")
-    public Response<ReleaseResponseDTO> publish(@RequestParam(required = false) String note,
+    public Response<ReleaseResponseDTO> publish(@RequestParam(required = false) String scope,
+                                                @RequestParam(required = false) String note,
                                                 @RequestParam(required = false) Long approvalId,
                                                 @RequestHeader(value = "X-Operator", required = false) String operator) {
-        return Response.ok(releaseCase.publish(operator, note, approvalId));
+        return Response.ok(releaseCase.publish(scope, operator, note, approvalId));
     }
 
     @PostMapping("/releases/{version}/rollback")
     @PreAuthorize("@ss.hasPermi('i18n:release:rollback')")
     public Response<ReleaseResponseDTO> rollback(@PathVariable Long version,
+                                                 @RequestParam(required = false) String scope,
                                                  @RequestParam(required = false) String reason,
                                                  @RequestHeader(value = "X-Operator", required = false) String operator) {
-        return Response.ok(releaseCase.rollback(version, reason, operator));
+        return Response.ok(releaseCase.rollback(scope, version, reason, operator));
     }
 
     @GetMapping("/releases")
     @PreAuthorize("@ss.hasPermi('i18n:release:list')")
-    public Response<List<ReleaseResponseDTO>> list() {
-        return Response.ok(releaseCase.list());
+    public Response<List<ReleaseResponseDTO>> list(@RequestParam(required = false) String scope) {
+        return Response.ok(releaseCase.list(scope));
     }
 
     @GetMapping("/releases/draft-diff")
     @PreAuthorize("@ss.hasPermi('i18n:release:list')")
-    public Response<ReleaseDiffDTO> draftDiff(@RequestParam(required = false) Long from) {
-        return Response.ok(releaseCase.draftDiff(from));
+    public Response<ReleaseDiffDTO> draftDiff(@RequestParam(required = false) String scope,
+                                              @RequestParam(required = false) Long from) {
+        return Response.ok(releaseCase.draftDiff(scope, from));
     }
 
     @GetMapping("/releases/{version}")
     @PreAuthorize("@ss.hasPermi('i18n:release:list')")
-    public Response<ReleaseResponseDTO> detail(@PathVariable Long version) {
-        return Response.ok(releaseCase.detail(version));
+    public Response<ReleaseResponseDTO> detail(@PathVariable Long version,
+                                               @RequestParam(required = false) String scope) {
+        return Response.ok(releaseCase.detail(scope, version));
     }
 
     @GetMapping("/releases/diff")
     @PreAuthorize("@ss.hasPermi('i18n:release:list')")
-    public Response<ReleaseDiffDTO> diff(@RequestParam Long from, @RequestParam Long to) {
-        return Response.ok(releaseCase.diff(from, to));
+    public Response<ReleaseDiffDTO> diff(@RequestParam(required = false) String scope,
+                                         @RequestParam Long from, @RequestParam Long to) {
+        return Response.ok(releaseCase.diff(scope, from, to));
     }
 
     // ==================== 发布审批与定时发布 ====================
@@ -80,18 +85,20 @@ public class ReleaseController {
     @GetMapping("/releases/approvals")
     @PreAuthorize("@ss.hasPermi('i18n:release:list')")
     public Response<List<ReleaseApprovalResponseDTO>> approvals(
+            @RequestParam(required = false) String scope,
             @RequestParam(required = false, defaultValue = "50") int limit) {
-        return Response.ok(releaseCase.listApprovals(limit));
+        return Response.ok(releaseCase.listApprovals(scope, limit));
     }
 
     @PostMapping("/releases/approvals")
     @PreAuthorize("@ss.hasPermi('i18n:release:publish')")
     public Response<ReleaseApprovalResponseDTO> submitApproval(
+            @RequestParam(required = false) String scope,
             @RequestParam(required = false) String note,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime publishAt,
             @RequestHeader(value = "X-Operator", required = false) String operator) {
-        return Response.ok(releaseCase.submitApproval(operator, note, publishAt));
+        return Response.ok(releaseCase.submitApproval(scope, operator, note, publishAt));
     }
 
     @PostMapping("/releases/approvals/{id}/approve")
@@ -124,32 +131,34 @@ public class ReleaseController {
 
     @GetMapping("/pointer")
     @PreAuthorize("@ss.hasPermi('i18n:release:list')")
-    public Response<PointerResponseDTO> pointer() {
-        return Response.ok(releaseCase.pointer());
+    public Response<PointerResponseDTO> pointer(@RequestParam(required = false) String scope) {
+        return Response.ok(releaseCase.pointer(scope));
     }
 
     /** 全局应急横幅使用：任意登录用户可读取应急状态 */
     @GetMapping("/pointer/status")
-    public Response<PointerResponseDTO> pointerStatus() {
-        return Response.ok(releaseCase.pointer());
+    public Response<PointerResponseDTO> pointerStatus(@RequestParam(required = false) String scope) {
+        return Response.ok(releaseCase.pointer(scope));
     }
 
     @PostMapping("/pointer/emergency-disable")
     @PreAuthorize("@ss.hasPermi('i18n:release:emergency')")
     public Response<Void> emergencyDisable(
+            @RequestParam(required = false) String scope,
             @RequestParam(required = false) String reason,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime until,
             @RequestHeader(value = "X-Operator", required = false) String operator) {
-        releaseCase.emergency(true, reason, until, operator);
+        releaseCase.emergency(scope, true, reason, until, operator);
         return Response.ok();
     }
 
     @PostMapping("/pointer/emergency-enable")
     @PreAuthorize("@ss.hasPermi('i18n:release:emergency')")
-    public Response<Void> emergencyEnable(@RequestParam(required = false) String reason,
+    public Response<Void> emergencyEnable(@RequestParam(required = false) String scope,
+                                          @RequestParam(required = false) String reason,
                                           @RequestHeader(value = "X-Operator", required = false) String operator) {
-        releaseCase.emergency(false, reason, null, operator);
+        releaseCase.emergency(scope, false, reason, null, operator);
         return Response.ok();
     }
 

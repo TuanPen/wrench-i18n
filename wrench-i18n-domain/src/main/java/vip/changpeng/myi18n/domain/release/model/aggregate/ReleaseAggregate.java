@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 public class ReleaseAggregate {
 
     private Long version;
+    private String scope;
     private ReleaseStatusEnumVO status;
     private String manifestChecksum;
     private Integer shardCount;

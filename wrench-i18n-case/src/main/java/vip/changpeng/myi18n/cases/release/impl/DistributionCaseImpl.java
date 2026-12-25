@@ -49,6 +49,7 @@ public class DistributionCaseImpl implements IDistributionCase {
             updatedAt = pointer.getUpdateTime().toString();
         }
         return DistributionPointerDTO.builder()
+                .scope(targetScope)
                 .activeVersion(active)
                 .emergencyDisabled(pointer != null && Boolean.TRUE.equals(pointer.getEmergencyDisabled()))
                 .manifestChecksum(checksum)

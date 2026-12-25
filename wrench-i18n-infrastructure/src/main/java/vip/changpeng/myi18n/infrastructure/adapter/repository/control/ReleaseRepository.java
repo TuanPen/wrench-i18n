@@ -32,13 +32,14 @@ public class ReleaseRepository implements IReleaseRepository {
     private ObjectMapper objectMapper;
 
     @Override
-    public long createBuilding(String createdBy, String note) {
+    public long createBuilding(String scope, String createdBy, String note) {
         for (int attempt = 0; attempt < 3; attempt++) {
             Long max = releaseDao.selectMaxVersion();
             long version = (max == null ? 0L : max) + 1;
             try {
                 releaseDao.insert(ReleasePO.builder()
                         .version(version)
+                        .scope(scope == null || scope.isBlank() ? "default" : scope)
                         .status(ReleaseStatusEnumVO.BUILDING.name())
                         .manifestChecksum("")
                         .shardCount(0)
@@ -112,9 +113,9 @@ public class ReleaseRepository implements IReleaseRepository {
     }
 
     @Override
-    public List<ReleaseAggregate> list() {
+    public List<ReleaseAggregate> list(String scope) {
         List<ReleaseAggregate> list = new ArrayList<>();
-        for (ReleasePO po : releaseDao.selectAll()) {
+        for (ReleasePO po : releaseDao.selectAllByScope(scope == null || scope.isBlank() ? "default" : scope)) {
             list.add(toAggregate(po));
         }
         return list;
@@ -149,6 +150,7 @@ public class ReleaseRepository implements IReleaseRepository {
     private ReleaseAggregate toAggregate(ReleasePO po) {
         return ReleaseAggregate.builder()
                 .version(po.getVersion())
+                .scope(po.getScope())
                 .status(ReleaseStatusEnumVO.valueOf(po.getStatus()))
                 .manifestChecksum(po.getManifestChecksum() == null ? "" : po.getManifestChecksum())
                 .shardCount(po.getShardCount() == null ? 0 : po.getShardCount())

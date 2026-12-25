@@ -69,6 +69,8 @@ curl -s http://127.0.0.1:18080/inner/v1/status
 - 转换失败一律原样透传；无快照时返回 `degraded` 并把有效 `$i18n{key}` 清洗为可读 key（不返回原始标记），不可翻译/已带 `X-I18n-Applied`/请求 `X-I18n: off`/超限/非 JSON 返回 `skip`，无标记且无字段规则返回 `miss`；命中返回 `hit` + 新 body + 头改写说明。
 - 缺失词条统计：渲染缺词时按 `namespace|key|locale` 在内存累计，`missing-report.interval-ms`（默认 15s）批量上报 `POST /inner/v1/distribution/missing-keys`，控制台落 `i18n_missing_key_stat` 并在「缺失词条」页展示。
 - 转换模拟器：数据面新增 `POST /inner/v1/simulate`（复用同一转换管线，额外返回命中规则、渲染/缺失词条、映射/格式化命中数与最终 body）；控制台 `/api/v1/admin/simulate` 代理调用数据面并保存调试样例到 `i18n_simulate_sample`，配置 `wrench.i18n.control.simulate.sidecar-url`（默认 `http://127.0.0.1:18080`）与 `timeout-ms`（默认 3000）。
+- 多作用域（品牌/租户）：控制面 `/api/v1/admin/scopes` 维护作用域，发布/回滚/审批/应急按 `scope` 隔离；数据面通过 `wrench.i18n.sidecar.release-scope`（`I18N_RELEASE_SCOPE`，默认 `default`）绑定作用域。
+- 翻译协作：`/api/v1/admin/collab/**` 提供术语库、翻译记忆、机翻（`wrench.i18n.control.collab.mt.endpoint`）与审校任务；优选术语由发布门禁强制生效。
 - 可观测：数据面暴露 `/actuator/health`、`/actuator/metrics`、`/actuator/prometheus`，含 `wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_transform_missing_total`、`wrench_i18n_snapshot_ready/version/emergency/loaded_shards`、`wrench_i18n_snapshot_refresh_total{result}`。
 
 ## M3 代理接入
@@ -175,7 +177,8 @@ wrench:
 
 - 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
 - 数据面包体：只含 `runtime/types/api` 与 Web/Actuator，不再包含控制面、MyBatis、MySQL、MinIO（fat jar 约 27MB，较拆分前 46MB 下降）；编排脚本：`scripts/e2e-smoke.sh`（主链路冒烟，14 项，含 gzip 响应）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
-- 私服与集成测试：核心库发布到 Nexus/Artifactory 与凭据配置见 [`docs/private-maven-repo.md`](docs/private-maven-repo.md)；控制台 Testcontainers E2E（MySQL + Redis + 数据面同步/转换/热更新/回滚/应急/权限）位于控制台仓库 `ConsoleSidecarE2ETest`；
+- 私服与集成测试：核心库发布到 Nexus/Artifactory 与凭据配置见 [`docs/private-maven-repo.md`](docs/private-maven-repo.md)；控制台 Testcontainers E2E（MySQL + Redis + 数据面同步/转换/热更新/回滚/应急/权限/多作用域/协作）位于控制台仓库 `ConsoleSidecarE2ETest`；
+- 使用侧工具：`wrench-i18n-api` 的 `I18nMarker` 构造 `$i18n{key; args}`；`GET /api/v1/admin/keys/constants?format=ts|java|json` 导出 key 常量；CI 校验脚本 `node scripts/key-check.mjs --src ./src,./web/src --keys i18n-keys.json`（导出词条：`GET /api/v1/admin/keys/export?format=json`）；支持环境变量/参数与自测 `node --test scripts/key-check.test.mjs`；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
 - Spring Cloud Gateway 薄钩子演示项目：`D:/IdeaProjects/wrench-i18n-scg-demo`。
 

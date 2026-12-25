@@ -7,9 +7,9 @@
     </select>
 
     <insert id="insert" parameterType="vip.changpeng.myi18n.infrastructure.dao.po.ReleasePO">
-        insert into i18n_release (version, status, manifest_checksum, shard_count, key_count, summary_json,
+        insert into i18n_release (version, scope, status, manifest_checksum, shard_count, key_count, summary_json,
                                   created_by, create_time, note)
-        values (#{version}, #{status}, #{manifestChecksum}, #{shardCount}, #{keyCount}, #{summaryJson},
+        values (#{version}, #{scope}, #{status}, #{manifestChecksum}, #{shardCount}, #{keyCount}, #{summaryJson},
                 #{createdBy}, #{createTime}, #{note})
     </insert>
 
@@ -27,8 +27,8 @@
         select * from i18n_release where version = #{version}
     </select>
 
-    <select id="selectAll" resultType="vip.changpeng.myi18n.infrastructure.dao.po.ReleasePO">
-        select * from i18n_release order by version desc limit 100
+    <select id="selectAllByScope" resultType="vip.changpeng.myi18n.infrastructure.dao.po.ReleasePO">
+        select * from i18n_release where scope = #{scope} order by version desc limit 100
     </select>
 
     <select id="selectReady" resultType="vip.changpeng.myi18n.infrastructure.dao.po.ReleasePO">

@@ -9,6 +9,8 @@ public interface IActivePointerDao {
 
     ActivePointerPO selectByScope(@Param("scope") String scope);
 
+    int insertIgnore(@Param("scope") String scope, @Param("operator") String operator);
+
     int casActive(@Param("scope") String scope,
                   @Param("expectVersion") long expectVersion,
                   @Param("newVersion") long newVersion,

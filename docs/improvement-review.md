@@ -14,7 +14,7 @@
 - 接入：翻译代理壳与 Spring Cloud Gateway 薄钩子（有界缓冲、超时、熔断、失败透传）；演示网关 + 上游端到端通过。
 - 热更新：发布、回滚、应急总闸均在一个轮询周期（约 10–15s）内自动生效，无需重启。
 - 应急总闸：开启后忽略请求语言与规则门禁，统一按 `wrench.i18n.sidecar.transform.emergency-locale`（默认 `en-US`）渲染，不返回 `$i18n{...}` 原始标记。
-- 质量：组件 93 个单元测试通过；控制台 Testcontainers 集成 E2E 通过（含首次登录强制改密与内部接口令牌 401/放行、审批/定时发布/草稿对比/回滚原因/应急到期自动恢复）；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 14 项冒烟通过；压测基线与性能评估见 `docs/load-baseline.md`、`docs/performance-evaluation.md`。
+- 质量：组件 95 个单元测试通过 + key 校验脚本 4 项自测；控制台 Testcontainers 集成 E2E 通过（含首次登录强制改密、内部接口令牌、多作用域独立发布与回滚隔离、术语门禁、翻译记忆、机翻未配置提示、审校任务流转、key 常量导出）；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 14 项冒烟通过；压测基线与性能评估见 `docs/load-baseline.md`、`docs/performance-evaluation.md`。
 
 ---
 
@@ -98,9 +98,9 @@
 | PM-3 | ✅ 已完成 | 数据面缺词内存聚合 + 15s 定时上报；`i18n_missing_key_stat` 表；控制台「缺失词条」看板；新增「补录词条」一键跳转词条页并预填命名空间/模块/词条名 |
 | PM-4 | ✅ 已完成 | 数据面 `/inner/v1/simulate` 复用转换管线并返回规则/词条/映射/格式化诊断；控制台「转换模拟器」页面及调试样例持久化；模拟调用带超时、重试与退避 |
 | PM-5 | ✅ 已完成 | 应急总闸开启原因必填并写入审计；`i18n_active_pointer` 增加 `emergency_reason` / `emergency_until`；开启时可选到期时间，控制台维护任务到期自动关闭并写 `EMERGENCY_AUTO_ENABLE` 审计；控制台全局顶部应急横幅（原因、到期时间、剩余倒计时，30s 轮询）；任意登录用户可通过 `/pointer/status` 读取应急状态 |
-| PM-6 | ⬜ 未开始 | 翻译协作（术语库、翻译记忆、机翻接口、审校任务分配） |
-| PM-7 | ⬜ 未开始 | 多 scope 发布（品牌/租户独立发布与绑定策略） |
-| PM-8 | ⬜ 未开始 | 使用侧 SDK / key 常量生成与 CI 静态校验 |
+| PM-6 | ✅ 已完成 | 术语库 CRUD（`i18n_glossary`，发布门禁 `GlossaryConsistencyGateFilter` 强制优选术语落入目标译文）；翻译记忆 `GET /collab/memory` 从现有译文匹配原文+译文；机翻端口 `IMachineTranslationPort` + HTTP 适配（`wrench.i18n.control.collab.mt.endpoint`，未配置明确报错，结果标记需人工审校且不自动落库）；审校任务分配/完成/取消与统计（`i18n_review_task` + `/collab/review-tasks*`）；控制台「翻译协作」页面四标签 |
+| PM-7 | ✅ 已完成 | `i18n_scope` 作用域管理（`/scopes` CRUD，default 不可停用/删除，新建自动初始化指针）；`i18n_release` 增加 `scope`；发布/校验/回滚/差异/审批/应急全部按 scope 隔离（发布/审批校验 scope 一致、跨 scope 版本拒绝）；控制台发布页作用域选择 + 「发布作用域」管理页；数据面 `wrench.i18n.sidecar.release-scope` / `I18N_RELEASE_SCOPE` 绑定作用域并校验指针 scope（缓存不串用）；维护任务定时发布与应急自动恢复遍历全部 scope |
+| PM-8 | ✅ 已完成 | 使用侧轻量 SDK 工具 `I18nMarker`（`$i18n{key; args}` 构造与转义，单测覆盖）；`GET /api/v1/admin/keys/constants?format=ts\|java\|json` 生成 key 常量，控制台词条页「导出常量」；CI 静态校验脚本 `scripts/key-check.mjs`（扫描源码标记校验 key 存在/状态/占位符签名，单测 + 组件 CI 执行，用法见 README/design §25） |
 | AR-4 | ✅ 已完成 | 新增 `wrench-i18n-runtime`（domain.runtime/shared + 运行时模型 + cases.runtime + 运行时适配/接口/任务/配置），控制面四库（domain/case/infrastructure/trigger）依赖 runtime 并由控制台装配；sidecar 仅依赖 runtime，fat jar 46MB→约 27MB，`BOOT-INF/lib` 无 MyBatis/MySQL/MinIO 与控制面类；控制台 E2E 与独立数据面启动验证通过（见 design §23） |
 | AR-5 | ✅ 已完成 | 控制台启动检查 `distribution.type`：local 模式打印单实例/共享目录警示，`I18N_DISTRIBUTION_STRICT=true` 时拒绝启动；runbook/README 补充多实例约束 |
 | AR-6 | ✅ 已完成 | 控制台接入 Flyway（`V1__baseline.sql` + `V2__phase1_improvements.sql`，`baseline-on-migrate` 兼容已有库）；空库 V1→V2 实测通过，已有库自动 baseline→V2 实测通过；删除控制台 `sql/` 与组件重复表结构，仅保留来源指引；compose 与文档同步 |

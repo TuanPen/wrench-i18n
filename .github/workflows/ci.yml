@@ -18,6 +18,14 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Key check script self-test
+        run: node --test scripts/key-check.test.mjs
+
       - name: Test and package
         run: mvn -B -ntp clean verify
 

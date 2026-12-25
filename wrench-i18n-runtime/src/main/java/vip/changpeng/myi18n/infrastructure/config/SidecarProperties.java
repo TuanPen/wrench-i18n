@@ -18,6 +18,8 @@ public class SidecarProperties {
     private String instanceId = "local";
     private String dataDir = "./data/i18n";
     private String internalToken = "";
+    /** 数据面绑定的发布作用域（品牌/租户），默认 default */
+    private String releaseScope = "default";
     private Distribution distribution = new Distribution();
     private Poll poll = new Poll();
     private Body body = new Body();

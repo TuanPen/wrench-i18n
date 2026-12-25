@@ -35,6 +35,8 @@ public class SnapshotCaseImpl implements ISnapshotCase, InitializingBean {
 
     @Value("${wrench.i18n.sidecar.instance-id:local}")
     private String instanceId;
+    @Value("${wrench.i18n.sidecar.release-scope:default}")
+    private String releaseScope;
     @Value("${wrench.i18n.sidecar.index.memory-budget-mb:512}")
     private int memoryBudgetMb;
     @Value("${wrench.i18n.sidecar.index.retention-versions:5}")
@@ -45,6 +47,7 @@ public class SnapshotCaseImpl implements ISnapshotCase, InitializingBean {
         SnapshotStateVO state = snapshotManageService.state();
         return SidecarStatusDTO.builder()
                 .instanceId(instanceId)
+                .scope(releaseScope == null || releaseScope.isBlank() ? "default" : releaseScope.trim())
                 .ready(state.isReady())
                 .version(state.getVersion())
                 .emergencyDisabled(state.isEmergencyDisabled())
@@ -64,6 +67,7 @@ public class SnapshotCaseImpl implements ISnapshotCase, InitializingBean {
     public void refresh() {
         long start = System.nanoTime();
         SnapshotSyncOptionsVO options = SnapshotSyncOptionsVO.builder()
+                .scope(releaseScope == null || releaseScope.isBlank() ? "default" : releaseScope.trim())
                 .memoryBudgetBytes(Math.max(1, memoryBudgetMb) * 1024L * 1024L)
                 .retentionVersions(retentionVersions)
                 .preloadNamespaces(preloadList("wrench.i18n.sidecar.index.preload-namespaces"))

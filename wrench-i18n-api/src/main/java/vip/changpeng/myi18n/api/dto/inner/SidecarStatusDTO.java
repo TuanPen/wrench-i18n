@@ -15,6 +15,7 @@ import lombok.NoArgsConstructor;
 public class SidecarStatusDTO {
 
     private String instanceId;
+    private String scope;
     private boolean ready;
     private long version;
     private boolean emergencyDisabled;

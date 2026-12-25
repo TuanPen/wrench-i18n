@@ -14,6 +14,8 @@ import java.time.LocalDateTime;
 public class ReleasePO {
     /** 单调递增版本号 */
     private Long version;
+    /** 所属发布作用域 */
+    private String scope;
     /** 状态：BUILDING / READY / FAILED */
     private String status;
     /** manifest 校验和（sha256） */

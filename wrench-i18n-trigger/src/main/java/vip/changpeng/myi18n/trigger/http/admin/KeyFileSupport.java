@@ -88,6 +88,72 @@ public final class KeyFileSupport {
                 .append(csv(t == null ? null : t.getSource())).append("\r\n");
     }
 
+
+    /** 生成使用侧 key 常量：ts（默认）/ java / json */
+    public static byte[] toConstants(List<KeyResponseDTO> keys, String format, ObjectMapper objectMapper) {
+        List<KeyResponseDTO> active = new ArrayList<>();
+        if (keys != null) {
+            for (KeyResponseDTO key : keys) {
+                if (key != null && key.getFullKey() != null
+                        && (key.getLifecycle() == null || "ACTIVE".equalsIgnoreCase(key.getLifecycle()))) {
+                    active.add(key);
+                }
+            }
+        }
+        String fmt = format == null ? "ts" : format.trim().toLowerCase(Locale.ROOT);
+        if ("json".equals(fmt)) {
+            Map<String, String> mapping = new LinkedHashMap<>();
+            for (KeyResponseDTO key : active) {
+                mapping.put(identifier(key.getFullKey(), mapping), key.getFullKey());
+            }
+            try {
+                return objectMapper.writerWithDefaultPrettyPrinter()
+                        .writeValueAsBytes(mapping);
+            } catch (Exception e) {
+                throw new AppException(ResponseCode.SYSTEM_ERROR, "生成常量 JSON 失败: " + e.getMessage());
+            }
+        }
+        if ("java".equals(fmt)) {
+            Map<String, String> mapping = new LinkedHashMap<>();
+            StringBuilder sb = new StringBuilder();
+            sb.append("public final class I18nKeys {\n\n    private I18nKeys() {\n    }\n\n");
+            for (KeyResponseDTO key : active) {
+                sb.append("    public static final String ").append(identifier(key.getFullKey(), mapping))
+                        .append(" = \"").append(escapeJava(key.getFullKey())).append("\";\n");
+            }
+            sb.append("}\n");
+            return sb.toString().getBytes(StandardCharsets.UTF_8);
+        }
+        Map<String, String> mapping = new LinkedHashMap<>();
+        StringBuilder sb = new StringBuilder();
+        sb.append("export const I18N_KEYS = {\n");
+        for (KeyResponseDTO key : active) {
+            sb.append("  ").append(identifier(key.getFullKey(), mapping)).append(": '")
+                    .append(key.getFullKey().replace("\\", "\\\\").replace("'", "\\'")).append("',\n");
+        }
+        sb.append("} as const\n\nexport type I18nKey = typeof I18N_KEYS[keyof typeof I18N_KEYS]\n");
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String identifier(String fullKey, Map<String, String> used) {
+        String base = fullKey.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]+", "_")
+                .replaceAll("^_+|_+$", "");
+        if (base.isEmpty() || Character.isDigit(base.charAt(0))) {
+            base = "K_" + base;
+        }
+        String candidate = base;
+        int suffix = 2;
+        while (used.containsValue(candidate) || used.containsKey(candidate)) {
+            candidate = base + "_" + suffix++;
+        }
+        used.put(candidate, fullKey);
+        return candidate;
+    }
+
+    private static String escapeJava(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
     private static KeySaveRequestDTO toSaveRequest(KeyResponseDTO key) {
         List<TranslationDTO> translations = new ArrayList<>();
         if (key.getTranslations() != null) {

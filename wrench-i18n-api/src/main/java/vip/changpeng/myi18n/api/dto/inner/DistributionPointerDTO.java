@@ -13,6 +13,7 @@ import java.util.List;
 @AllArgsConstructor
 public class DistributionPointerDTO {
 
+    private String scope;
     private Long activeVersion;
     private Boolean emergencyDisabled;
     private String manifestChecksum;

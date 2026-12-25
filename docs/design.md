@@ -374,7 +374,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
   - 无标记 JSON 返回 `miss` 原文；HTML 响应直接透传；`X-I18n: off` 不调用数据面；
   - 上游 300KB chunked JSON 超过 `max-body-bytes=262144` 时自动切换为流式透传，完整返回 300072 字节且不改写；
   - 停止 sidecar 后请求 `detail` 仍返回 HTTP 200 原始未翻译 JSON（fail-open）。
-- 已知限制：必须显式配置 `route-patterns` 白名单（空表示全部路由）；压缩响应、非 JSON/文本、`writeAndFlushWith` 流式写出不拦截；网关若在钩子之前压缩/签名/加密响应需调整过滤器顺序；`/inner/v1/transform` 当前未做 token 校验，远程部署需网络隔离或后续增加校验。
+- 已知限制：必须显式配置 `route-patterns` 白名单（空表示全部路由）；压缩响应、非 JSON/文本、`writeAndFlushWith` 流式写出不拦截；网关若在钩子之前压缩/签名/加密响应需调整过滤器顺序；`/inner/v1/transform` 已支持 `X-Internal-Token` 校验（§24）。
 
 
 ---
@@ -440,3 +440,15 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **内部接口令牌**：`InternalTokenVerifier`（`trigger.http.common`）定义受保护路径 `/inner/v1/{transform,simulate,locale/resolve,status}` 与恒定时间比较；`InternalTokenFilter` 在配置 `wrench.i18n.sidecar.internal-token` 后拦截上述路径，令牌缺失/不一致返回 HTTP 401（`code=4001`）；未配置令牌时放行并在启动时告警，生产 profile 由 `SidecarSafetyCheck` 拒绝启动。
 - **调用方适配**：网关薄钩子新增 `wrench.i18n.hook.internal-token` 并随 `/inner/v1/transform` 请求携带 `X-Internal-Token`；控制台转换模拟器通过 `wrench.i18n.control.simulate.internal-token`（缺省复用 `wrench.i18n.control.internal-token`，即 `I18N_INTERNAL_TOKEN`）携带；冒烟/压测脚本支持 `I18N_INTERNAL_TOKEN` 环境变量带头。代理入口 `/**` 面向最终用户流量，不强制令牌，按网关网络边界保护。
 - **验证**：组件 93 个单测通过（新增令牌校验 3 个、钩子令牌头 1 个）；控制台 Testcontainers E2E 通过（首次登录 403→改密→放行、数据面 `/status` 与 `/transform` 无令牌 401/带令牌 200、模拟器带令牌调用）；前端生产构建通过。
+
+---
+
+## 25. 翻译协作、多作用域与使用侧工具（PM-6 / PM-7 / PM-8，2026-12-25）
+
+- **术语库与术语优先**：`i18n_glossary`（namespace/source_term/locale/target_term/preferred/description）与 `/api/v1/admin/collab/glossary` CRUD；发布校验链新增 `GlossaryConsistencyGateFilter`：优选术语的源术语出现在默认语言译文中时，目标语言译文必须包含目标术语，否则阻塞发布。
+- **翻译记忆与机翻**：`GET /collab/memory?text=&sourceLocale=&targetLocale=` 从现有词条译文匹配（精确 100 / 包含 60 / 反向包含 50）；机翻通过 `IMachineTranslationPort` 解耦，`MachineTranslationGatewayService` 调用 `wrench.i18n.control.collab.mt.endpoint`（`{sourceLocale,targetLocale,texts}` → `{translations:[]}`），未配置返回明确错误；结果仅展示并标注「需人工审校」，不落库不改译文。
+- **审校任务**：`i18n_review_task` 与 `/collab/review-tasks`（创建/列表/完成/取消/统计）；状态 `PENDING → DONE/CANCELLED`，写入审计；控制台「翻译协作」页面集中提供术语库、翻译记忆、机翻、审校任务四个标签；新增 `i18n:collab:view/edit/mt/task` 权限按钮，三个预置角色均授权。
+- **多作用域发布**：`i18n_scope` 管理品牌/租户/环境（`/api/v1/admin/scopes`，`default` 不可停用/删除，新建自动初始化 `i18n_active_pointer` 行）；`i18n_release` 增加 `scope` 列，版本号全局唯一；发布/校验/回滚/差异/审批/应急全部按 scope 隔离，审批单与发布 scope 必须一致、跨 scope 版本回滚/查看被拒绝；定时发布与应急到期自动恢复遍历全部作用域；控制台发布页提供作用域选择。
+- **数据面作用域绑定**：数据面配置 `wrench.i18n.sidecar.release-scope`（环境变量 `I18N_RELEASE_SCOPE`，默认 `default`），拉取指针带 `?scope=`，并校验响应指针 scope 与本地缓存 scope，避免同数据目录串用不同作用域；`/inner/v1/status` 返回 `scope` 字段。
+- **使用侧 SDK 与 CI 校验**：`wrench-i18n-api` 提供 `vip.changpeng.myi18n.api.support.I18nMarker`（`key(...)`/`of(...).arg(...).build()`，数字/布尔裸值、字符串引号转义）；`GET /api/v1/admin/keys/constants?format=ts|java|json&namespace=` 基于 ACTIVE 词条生成常量（TS/Java/JSON），控制台词条页「导出常量」下载；`scripts/key-check.mjs` 扫描源码 `$i18n{...}` 标记，对照 `/keys/export?format=json` 校验 key 存在/状态与占位符参数一致，支持 `--src/--keys/--locales/--ext`，带 `node --test` 自测并接入组件 CI。
+- **验证**：组件 95 单测 + key-check 4 项测试通过；控制台 Testcontainers E2E 覆盖 brand-a 独立发布且 default 指针不受影响、default 独立回滚、术语门禁拦截/放行、记忆命中、机翻未配置提示、任务完成与统计、常量导出；前端 `build:prod` 与后端打包通过。

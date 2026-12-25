@@ -35,6 +35,11 @@ public class ActivePointerRepository implements IActivePointerRepository {
     }
 
     @Override
+    public void createIfAbsent(String scope, String operator) {
+        activePointerDao.insertIgnore(scope, operator == null ? "" : operator);
+    }
+
+    @Override
     public boolean compareAndSet(String scope, long expectedActiveVersion, long newActiveVersion, String operator) {
         return activePointerDao.casActive(scope, expectedActiveVersion, newActiveVersion, operator) > 0;
     }

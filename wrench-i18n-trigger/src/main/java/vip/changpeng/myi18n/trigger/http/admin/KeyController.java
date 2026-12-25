@@ -112,6 +112,21 @@ public class KeyController {
         return ResponseEntity.ok().headers(headers).body(bytes);
     }
 
+    @GetMapping("/constants")
+    @PreAuthorize("@ss.hasPermi('i18n:key:list')")
+    public ResponseEntity<byte[]> constants(@RequestParam(required = false) String namespace,
+                                            @RequestParam(required = false, defaultValue = "ts") String format) {
+        List<KeyResponseDTO> keys = keyCase.list(namespace);
+        byte[] bytes = KeyFileSupport.toConstants(keys, format, objectMapper);
+        String fmt = format == null ? "ts" : format.trim().toLowerCase();
+        String filename = "java".equals(fmt) ? "I18nKeys.java"
+                : "json".equals(fmt) ? "i18n-keys-constants.json" : "i18nKeys.ts";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("text", "plain", StandardCharsets.UTF_8));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(bytes);
+    }
+
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("@ss.hasPermi('i18n:key:import')")
     public Response<KeyImportResultDTO> importKeys(@RequestParam("file") MultipartFile file,

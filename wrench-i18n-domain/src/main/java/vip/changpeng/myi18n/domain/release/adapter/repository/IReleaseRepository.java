@@ -9,7 +9,7 @@ import java.util.Optional;
 public interface IReleaseRepository {
 
     /** 创建 BUILDING 版本行并返回版本号 */
-    long createBuilding(String createdBy, String note);
+    long createBuilding(String scope, String createdBy, String note);
 
     void markReady(long version, String manifestChecksum, int shardCount, int keyCount, String summaryJson);
 
@@ -19,7 +19,7 @@ public interface IReleaseRepository {
 
     Optional<ReleaseAggregate> findByVersion(long version);
 
-    List<ReleaseAggregate> list();
+    List<ReleaseAggregate> list(String scope);
 
     List<ReleaseAggregate> listReady();
 

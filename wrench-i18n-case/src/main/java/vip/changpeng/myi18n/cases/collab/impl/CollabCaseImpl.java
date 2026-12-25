@@ -1,0 +1,281 @@
+package vip.changpeng.myi18n.cases.collab.impl;
+
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Service;
+import vip.changpeng.myi18n.api.dto.admin.GlossaryTermDTO;
+import vip.changpeng.myi18n.api.dto.admin.MachineTranslateRequestDTO;
+import vip.changpeng.myi18n.api.dto.admin.MachineTranslateResultDTO;
+import vip.changpeng.myi18n.api.dto.admin.MemoryHitDTO;
+import vip.changpeng.myi18n.api.dto.admin.ReviewTaskDTO;
+import vip.changpeng.myi18n.api.dto.admin.ReviewTaskSaveRequestDTO;
+import vip.changpeng.myi18n.api.dto.admin.ReviewTaskStatsDTO;
+import vip.changpeng.myi18n.cases.collab.ICollabCase;
+import vip.changpeng.myi18n.domain.catalog.adapter.repository.IKeyRepository;
+import vip.changpeng.myi18n.domain.catalog.model.aggregate.KeyAggregate;
+import vip.changpeng.myi18n.domain.catalog.model.entity.TranslationEntity;
+import vip.changpeng.myi18n.domain.collab.adapter.port.IMachineTranslationPort;
+import vip.changpeng.myi18n.domain.collab.adapter.repository.IGlossaryRepository;
+import vip.changpeng.myi18n.domain.collab.adapter.repository.IReviewTaskRepository;
+import vip.changpeng.myi18n.domain.collab.model.entity.GlossaryTermEntity;
+import vip.changpeng.myi18n.domain.collab.model.entity.ReviewTaskEntity;
+import vip.changpeng.myi18n.types.enums.ResponseCode;
+import vip.changpeng.myi18n.types.exception.AppException;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+@Service
+public class CollabCaseImpl implements ICollabCase {
+
+    private static final String PENDING = "PENDING";
+    private static final String DONE = "DONE";
+    private static final String CANCELLED = "CANCELLED";
+    private static final int MAX_MT_TEXTS = 20;
+
+    @Resource
+    private IGlossaryRepository glossaryRepository;
+    @Resource
+    private IReviewTaskRepository reviewTaskRepository;
+    @Resource
+    private IKeyRepository keyRepository;
+    @Resource
+    private IMachineTranslationPort machineTranslationPort;
+
+    @Override
+    public List<GlossaryTermDTO> listGlossary(String namespace, String locale) {
+        return glossaryRepository.list(trimToNull(namespace), trimToNull(locale)).stream()
+                .map(this::toGlossaryDTO).toList();
+    }
+
+    @Override
+    public GlossaryTermDTO saveGlossary(GlossaryTermDTO request, String operator) {
+        if (request == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "request is required");
+        }
+        String namespace = trimToNull(request.getNamespace());
+        String sourceTerm = trimToNull(request.getSourceTerm());
+        String locale = trimToNull(request.getLocale());
+        String targetTerm = trimToNull(request.getTargetTerm());
+        if (namespace == null || sourceTerm == null || locale == null || targetTerm == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER,
+                    "namespace、sourceTerm、locale、targetTerm 均必填");
+        }
+        String op = operator == null || operator.isBlank() ? "admin" : operator.trim();
+        LocalDateTime now = LocalDateTime.now();
+        GlossaryTermEntity entity = GlossaryTermEntity.builder()
+                .id(request.getId())
+                .namespace(namespace)
+                .sourceTerm(sourceTerm)
+                .locale(locale)
+                .targetTerm(targetTerm)
+                .preferred(request.getPreferred() == null || request.getPreferred())
+                .description(request.getDescription() == null ? "" : request.getDescription())
+                .createdBy(op)
+                .createTime(now)
+                .updatedBy(op)
+                .updateTime(now)
+                .build();
+        long id = glossaryRepository.save(entity);
+        entity.setId(id);
+        return toGlossaryDTO(entity);
+    }
+
+    @Override
+    public void deleteGlossary(Long id) {
+        if (id == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "id is required");
+        }
+        glossaryRepository.delete(id);
+    }
+
+    @Override
+    public List<MemoryHitDTO> searchMemory(String text, String sourceLocale, String targetLocale, int limit) {
+        String query = trimToNull(text);
+        if (query == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "text is required");
+        }
+        String srcLocale = sourceLocale == null || sourceLocale.isBlank() ? "zh-CN" : sourceLocale.trim();
+        String dstLocale = targetLocale == null || targetLocale.isBlank() ? "en-US" : targetLocale.trim();
+        int safeLimit = Math.max(1, Math.min(limit <= 0 ? 20 : limit, 50));
+        String needle = query.toLowerCase(Locale.ROOT);
+        List<MemoryHitDTO> hits = new ArrayList<>();
+        for (KeyAggregate key : keyRepository.listForSnapshot()) {
+            if (key == null) {
+                continue;
+            }
+            String sourceText = translationValue(key, srcLocale);
+            if (sourceText == null) {
+                continue;
+            }
+            String lower = sourceText.toLowerCase(Locale.ROOT);
+            int score = lower.equals(needle) ? 100 : lower.contains(needle) ? 60
+                    : (!needle.trim().isEmpty() && needle.contains(lower)) ? 50 : 0;
+            if (score <= 0) {
+                continue;
+            }
+            hits.add(MemoryHitDTO.builder()
+                    .fullKey(key.getFullKey())
+                    .namespace(key.getNamespace())
+                    .sourceLocale(srcLocale)
+                    .targetLocale(dstLocale)
+                    .sourceText(sourceText)
+                    .targetText(translationValue(key, dstLocale))
+                    .score(score)
+                    .build());
+        }
+        hits.sort(Comparator.comparingInt(MemoryHitDTO::getScore).reversed()
+                .thenComparing(MemoryHitDTO::getFullKey));
+        return hits.size() > safeLimit ? new ArrayList<>(hits.subList(0, safeLimit)) : hits;
+    }
+
+    @Override
+    public MachineTranslateResultDTO translateByMt(MachineTranslateRequestDTO request) {
+        if (request == null || request.getTexts() == null || request.getTexts().isEmpty()) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "texts is required");
+        }
+        if (request.getTexts().size() > MAX_MT_TEXTS) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "单次机翻最多 " + MAX_MT_TEXTS + " 条");
+        }
+        for (String text : request.getTexts()) {
+            if (text == null || text.length() > 2000) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "单条文本不能为空且不超过 2000 字");
+            }
+        }
+        String src = request.getSourceLocale() == null || request.getSourceLocale().isBlank()
+                ? "zh-CN" : request.getSourceLocale().trim();
+        String dst = request.getTargetLocale() == null || request.getTargetLocale().isBlank()
+                ? "en-US" : request.getTargetLocale().trim();
+        List<String> translations = machineTranslationPort.translate(src, dst, request.getTexts());
+        return MachineTranslateResultDTO.builder()
+                .sourceLocale(src)
+                .targetLocale(dst)
+                .translations(new ArrayList<>(translations))
+                .reviewRequired(true)
+                .note("机翻结果仅供译员参考，需人工审校并保存译文后才能发布")
+                .build();
+    }
+
+    @Override
+    public List<ReviewTaskDTO> listReviewTasks(String status, String assignee, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit <= 0 ? 100 : limit, 500));
+        return reviewTaskRepository.list(trimToNull(status), trimToNull(assignee), safeLimit).stream()
+                .map(this::toTaskDTO).toList();
+    }
+
+    @Override
+    public ReviewTaskDTO createReviewTask(ReviewTaskSaveRequestDTO request, String operator) {
+        if (request == null || request.getTitle() == null || request.getTitle().isBlank()
+                || request.getAssignee() == null || request.getAssignee().isBlank()) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "title 与 assignee 必填");
+        }
+        String op = operator == null || operator.isBlank() ? "admin" : operator.trim();
+        LocalDateTime now = LocalDateTime.now();
+        ReviewTaskEntity entity = ReviewTaskEntity.builder()
+                .title(request.getTitle().trim())
+                .namespace(request.getNamespace() == null ? "" : request.getNamespace().trim())
+                .locale(request.getLocale() == null ? "" : request.getLocale().trim())
+                .assignee(request.getAssignee().trim())
+                .status(PENDING)
+                .dueDate(request.getDueDate())
+                .note(request.getNote() == null ? "" : request.getNote())
+                .createdBy(op)
+                .createTime(now)
+                .updatedBy(op)
+                .updateTime(now)
+                .build();
+        long id = reviewTaskRepository.save(entity);
+        entity.setId(id);
+        return toTaskDTO(entity);
+    }
+
+    @Override
+    public ReviewTaskDTO completeReviewTask(Long id, String operator) {
+        return changeTaskStatus(id, DONE, operator);
+    }
+
+    @Override
+    public ReviewTaskDTO cancelReviewTask(Long id, String operator) {
+        return changeTaskStatus(id, CANCELLED, operator);
+    }
+
+    private ReviewTaskDTO changeTaskStatus(Long id, String target, String operator) {
+        if (id == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "id is required");
+        }
+        ReviewTaskEntity entity = reviewTaskRepository.findById(id)
+                .orElseThrow(() -> new AppException(ResponseCode.NOT_FOUND, "review task not found: " + id));
+        if (!PENDING.equals(entity.getStatus())) {
+            throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED,
+                    "只有 PENDING 状态任务可变更，当前：" + entity.getStatus());
+        }
+        entity.setStatus(target);
+        entity.setUpdatedBy(operator == null || operator.isBlank() ? "admin" : operator.trim());
+        entity.setUpdateTime(LocalDateTime.now());
+        reviewTaskRepository.update(entity);
+        return toTaskDTO(entity);
+    }
+
+    @Override
+    public ReviewTaskStatsDTO reviewTaskStats() {
+        List<ReviewTaskEntity> tasks = reviewTaskRepository.list(null, null, 500);
+        Map<String, Long> byStatus = new LinkedHashMap<>();
+        byStatus.put(PENDING, 0L);
+        byStatus.put(DONE, 0L);
+        byStatus.put(CANCELLED, 0L);
+        Map<String, Long> byAssignee = new LinkedHashMap<>();
+        Map<String, Long> pendingByAssignee = new LinkedHashMap<>();
+        for (ReviewTaskEntity t : tasks) {
+            byStatus.merge(t.getStatus() == null ? "UNKNOWN" : t.getStatus(), 1L, Long::sum);
+            String assignee = t.getAssignee() == null || t.getAssignee().isBlank() ? "-" : t.getAssignee();
+            byAssignee.merge(assignee, 1L, Long::sum);
+            if (PENDING.equals(t.getStatus())) {
+                pendingByAssignee.merge(assignee, 1L, Long::sum);
+            }
+        }
+        return ReviewTaskStatsDTO.builder()
+                .total(tasks.size())
+                .byStatus(byStatus)
+                .byAssignee(byAssignee)
+                .pendingByAssignee(pendingByAssignee)
+                .build();
+    }
+
+    private static String translationValue(KeyAggregate key, String locale) {
+        if (key.getTranslations() == null) {
+            return null;
+        }
+        for (TranslationEntity t : key.getTranslations()) {
+            if (locale.equals(t.getLocale()) && (t.getChannel() == null || t.getChannel().isBlank())
+                    && (t.getTenant() == null || t.getTenant().isBlank())) {
+                return t.getValue();
+            }
+        }
+        return null;
+    }
+
+    private GlossaryTermDTO toGlossaryDTO(GlossaryTermEntity e) {
+        return GlossaryTermDTO.builder()
+                .id(e.getId()).namespace(e.getNamespace()).sourceTerm(e.getSourceTerm())
+                .locale(e.getLocale()).targetTerm(e.getTargetTerm())
+                .preferred(e.getPreferred() == null || e.getPreferred())
+                .description(e.getDescription()).createdBy(e.getCreatedBy())
+                .updatedBy(e.getUpdatedBy()).updateTime(e.getUpdateTime()).build();
+    }
+
+    private ReviewTaskDTO toTaskDTO(ReviewTaskEntity e) {
+        return ReviewTaskDTO.builder()
+                .id(e.getId()).title(e.getTitle()).namespace(e.getNamespace()).locale(e.getLocale())
+                .assignee(e.getAssignee()).status(e.getStatus()).dueDate(e.getDueDate()).note(e.getNote())
+                .createdBy(e.getCreatedBy()).createTime(e.getCreateTime())
+                .updatedBy(e.getUpdatedBy()).updateTime(e.getUpdateTime()).build();
+    }
+
+    private static String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}

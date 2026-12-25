@@ -7,7 +7,7 @@ import vip.changpeng.myi18n.domain.runtime.model.valobj.SnapshotPointerVO;
  */
 public interface ISnapshotDistributionPort {
 
-    SnapshotPointerVO fetchPointer();
+    SnapshotPointerVO fetchPointer(String scope);
 
     byte[] fetchManifest(long version);
 

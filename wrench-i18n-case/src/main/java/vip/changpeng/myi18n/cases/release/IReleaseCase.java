@@ -12,31 +12,31 @@ import java.util.List;
 
 public interface IReleaseCase {
 
-    ValidationReportDTO validate();
+    ValidationReportDTO validate(String scope);
 
-    ReleaseResponseDTO publish(String operator, String note);
+    ReleaseResponseDTO publish(String scope, String operator, String note);
 
-    ReleaseResponseDTO publish(String operator, String note, Long approvalId);
+    ReleaseResponseDTO publish(String scope, String operator, String note, Long approvalId);
 
-    ReleaseResponseDTO rollback(Long targetVersion, String reason, String operator);
+    ReleaseResponseDTO rollback(String scope, Long targetVersion, String reason, String operator);
 
-    List<ReleaseResponseDTO> list();
+    List<ReleaseResponseDTO> list(String scope);
 
-    ReleaseResponseDTO detail(Long version);
+    ReleaseResponseDTO detail(String scope, Long version);
 
-    PointerResponseDTO pointer();
+    PointerResponseDTO pointer(String scope);
 
-    ReleaseDiffDTO diff(Long fromVersion, Long toVersion);
+    ReleaseDiffDTO diff(String scope, Long fromVersion, Long toVersion);
 
-    ReleaseDiffDTO draftDiff(Long baseVersion);
+    ReleaseDiffDTO draftDiff(String scope, Long baseVersion);
 
-    void emergency(boolean disabled, String reason, LocalDateTime until, String operator);
+    void emergency(String scope, boolean disabled, String reason, LocalDateTime until, String operator);
 
     boolean autoRecoverEmergency();
 
-    List<ReleaseApprovalResponseDTO> listApprovals(int limit);
+    List<ReleaseApprovalResponseDTO> listApprovals(String scope, int limit);
 
-    ReleaseApprovalResponseDTO submitApproval(String operator, String note, LocalDateTime publishAt);
+    ReleaseApprovalResponseDTO submitApproval(String scope, String operator, String note, LocalDateTime publishAt);
 
     ReleaseApprovalResponseDTO approveApproval(Long id, String note, String operator);
 

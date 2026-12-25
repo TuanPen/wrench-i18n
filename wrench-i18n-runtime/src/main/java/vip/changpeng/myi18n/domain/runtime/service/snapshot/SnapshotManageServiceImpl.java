@@ -108,7 +108,14 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
                 if (current == null) {
                     tryLoadFromCache(memoryBudget, options);
                 }
-                SnapshotPointerVO pointer = distributionPort.fetchPointer();
+                String targetScope = options == null || options.getScope() == null || options.getScope().isBlank()
+                        ? "default" : options.getScope().trim();
+                SnapshotPointerVO pointer = distributionPort.fetchPointer(targetScope);
+                if (pointer.getScope() != null && !pointer.getScope().isBlank()
+                        && !targetScope.equals(pointer.getScope())) {
+                    throw new AppException(ResponseCode.SNAPSHOT_LOAD_FAILED,
+                            "pointer scope mismatch: expected " + targetScope + " but was " + pointer.getScope());
+                }
                 if (pointer == null) {
                     throw new AppException(ResponseCode.SNAPSHOT_LOAD_FAILED, "pointer not found");
                 }
@@ -176,6 +183,12 @@ public class SnapshotManageServiceImpl implements ISnapshotManageService {
         try {
             SnapshotPointerVO pointer = cacheRepository.readPointer();
             if (pointer == null || pointer.activeVersionOrZero() <= 0) {
+                return;
+            }
+            String targetScope = options == null || options.getScope() == null || options.getScope().isBlank()
+                    ? "default" : options.getScope().trim();
+            if (pointer.getScope() != null && !pointer.getScope().isBlank()
+                    && !targetScope.equals(pointer.getScope())) {
                 return;
             }
             long version = pointer.activeVersionOrZero();

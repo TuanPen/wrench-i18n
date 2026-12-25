@@ -20,8 +20,10 @@ public class SnapshotDistributionPort implements ISnapshotDistributionPort {
     private final ObjectMapper objectMapper;
 
     @Override
-    public SnapshotPointerVO fetchPointer() {
-        byte[] bytes = gatewayService.getBytes("/inner/v1/distribution/pointer?scope=default");
+    public SnapshotPointerVO fetchPointer(String scope) {
+        String target = scope == null || scope.isBlank() ? "default" : scope.trim();
+        byte[] bytes = gatewayService.getBytes("/inner/v1/distribution/pointer?scope="
+                + java.net.URLEncoder.encode(target, java.nio.charset.StandardCharsets.UTF_8));
         if (bytes == null || bytes.length == 0) {
             return null;
         }

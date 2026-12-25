@@ -37,4 +37,7 @@ public class ReleaseValidateCommandEntity {
     private RuleSetAggregate ruleSet;
     @Builder.Default
     private List<MappingSetAggregate> mappingSets = new ArrayList<>();
+    /** 术语库（发布前校验优选术语） */
+    @Builder.Default
+    private List<vip.changpeng.myi18n.domain.collab.model.entity.GlossaryTermEntity> glossary = new ArrayList<>();
 }

@@ -17,7 +17,7 @@ public interface IReleaseDao {
 
     ReleasePO selectByVersion(@Param("version") long version);
 
-    List<ReleasePO> selectAll();
+    List<ReleasePO> selectAllByScope(@Param("scope") String scope);
 
     List<ReleasePO> selectReady();
 }

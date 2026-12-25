@@ -29,12 +29,15 @@ import vip.changpeng.myi18n.domain.release.adapter.port.ISnapshotArtifactPort;
 import vip.changpeng.myi18n.domain.release.adapter.port.ISnapshotCodecPort;
 import vip.changpeng.myi18n.domain.release.adapter.repository.IActivePointerRepository;
 import vip.changpeng.myi18n.domain.release.adapter.repository.IAuditRepository;
+import vip.changpeng.myi18n.domain.collab.adapter.repository.IGlossaryRepository;
 import vip.changpeng.myi18n.domain.release.adapter.repository.IReleaseApprovalRepository;
 import vip.changpeng.myi18n.domain.release.adapter.repository.IReleaseRepository;
+import vip.changpeng.myi18n.domain.release.adapter.repository.IReleaseScopeRepository;
 import vip.changpeng.myi18n.domain.release.model.aggregate.ActivePointerAggregate;
 import vip.changpeng.myi18n.domain.release.model.aggregate.ReleaseAggregate;
 import vip.changpeng.myi18n.domain.release.model.entity.AuditRecordEntity;
 import vip.changpeng.myi18n.domain.release.model.entity.ReleaseApprovalEntity;
+import vip.changpeng.myi18n.domain.release.model.entity.ReleaseScopeEntity;
 import vip.changpeng.myi18n.domain.release.model.entity.ReleaseValidateBackEntity;
 import vip.changpeng.myi18n.domain.release.model.entity.ReleaseValidateCommandEntity;
 import vip.changpeng.myi18n.domain.release.model.valobj.ArtifactRefVO;
@@ -107,10 +110,14 @@ public class ReleaseCaseImpl implements IReleaseCase {
     @Resource
     private ISnapshotBuildService snapshotBuildService;
     @Resource
+    private IReleaseScopeRepository scopeRepository;
+    @Resource
+    private IGlossaryRepository glossaryRepository;
+    @Resource
     private ObjectMapper objectMapper;
 
     @Value("${wrench.i18n.control.release.scope:default}")
-    private String scope;
+    private String defaultScope;
     @Value("${wrench.i18n.control.release.default-locale:zh-CN}")
     private String defaultLocale;
     @Value("${wrench.i18n.control.release.max-shard-keys:5000}")
@@ -125,8 +132,9 @@ public class ReleaseCaseImpl implements IReleaseCase {
     private boolean requireApproval;
 
     @Override
-    public ValidationReportDTO validate() {
-        ReleaseValidateBackEntity back = releaseValidateService.validate(collect());
+    public ValidationReportDTO validate(String scope) {
+        String target = targetScope(scope);
+        ReleaseValidateBackEntity back = releaseValidateService.validate(collect(target));
         return ValidationReportDTO.builder()
                 .passed(!back.hasErrors())
                 .errors(new ArrayList<>(back.getErrors()))
@@ -135,15 +143,16 @@ public class ReleaseCaseImpl implements IReleaseCase {
     }
 
     @Override
-    public ReleaseResponseDTO publish(String operator, String note) {
-        return publish(operator, note, null);
+    public ReleaseResponseDTO publish(String scope, String operator, String note) {
+        return publish(scope, operator, note, null);
     }
 
     @Override
-    public ReleaseResponseDTO publish(String operator, String note, Long approvalId) {
+    public ReleaseResponseDTO publish(String scope, String operator, String note, Long approvalId) {
+        String target = targetScope(scope);
         String op = operatorOf(operator);
-        ReleaseApprovalEntity approval = resolveApproval(approvalId);
-        ReleaseValidateCommandEntity command = collect();
+        ReleaseApprovalEntity approval = resolveApproval(target, approvalId);
+        ReleaseValidateCommandEntity command = collect(target);
         if (approval != null) {
             DraftContent draft = draftContent(command);
             if (!Objects.equals(approval.getDraftFingerprint(), draft.fingerprint)) {
@@ -155,15 +164,15 @@ public class ReleaseCaseImpl implements IReleaseCase {
         if (report.hasErrors()) {
             throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED, String.join("; ", report.getErrors()));
         }
-        long version = releaseRepository.createBuilding(op, note);
+        long version = releaseRepository.createBuilding(target, op, note);
         try {
             SnapshotBuildResultVO result = snapshotBuildService.build(command, version);
             releaseRepository.markReady(version, result.getManifestChecksum(), result.getShardCount(),
                     result.getKeyCount(), result.getSummaryJson());
             releaseRepository.saveShards(version, result.getShards());
-            long expectedActive = activePointerRepository.find(scope)
+            long expectedActive = activePointerRepository.find(target)
                     .map(ActivePointerAggregate::getActiveVersion).orElse(0L);
-            if (!activePointerRepository.compareAndSet(scope, expectedActive, version, op)) {
+            if (!activePointerRepository.compareAndSet(target, expectedActive, version, op)) {
                 throw new AppException(ResponseCode.POINTER_CAS_CONFLICT,
                         "active pointer changed concurrently, built version " + version + " was not activated");
             }
@@ -186,11 +195,11 @@ public class ReleaseCaseImpl implements IReleaseCase {
         }
         String approvalPart = approval == null ? "" : ",\"approvalId\":" + approval.getId();
         audit("RELEASE", String.valueOf(version), "PUBLISH", null,
-                "{\"version\":" + version + approvalPart + "}", op);
-        return detail(version);
+                "{\"version\":" + version + ",\"scope\":\"" + jsonEscape(target) + "\"" + approvalPart + "}", op);
+        return detail(target, version);
     }
 
-    private ReleaseApprovalEntity resolveApproval(Long approvalId) {
+    private ReleaseApprovalEntity resolveApproval(String targetScope, Long approvalId) {
         if (approvalId == null) {
             if (requireApproval) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER,
@@ -200,7 +209,7 @@ public class ReleaseCaseImpl implements IReleaseCase {
         }
         ReleaseApprovalEntity approval = approvalRepository.findById(approvalId)
                 .orElseThrow(() -> new AppException(ResponseCode.NOT_FOUND, "approval not found: " + approvalId));
-        if (!scope.equals(approval.getScope())) {
+        if (!targetScope.equals(approval.getScope())) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "approval scope mismatch");
         }
         if (!APPROVAL_APPROVED.equals(approval.getStatus())) {
@@ -211,56 +220,69 @@ public class ReleaseCaseImpl implements IReleaseCase {
     }
 
     @Override
-    public ReleaseResponseDTO rollback(Long targetVersion, String reason, String operator) {
+    public ReleaseResponseDTO rollback(String scope, Long targetVersion, String reason, String operator) {
+        String target = targetScope(scope);
         String op = operatorOf(operator);
         if (targetVersion == null) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "targetVersion is required");
         }
-        ReleaseAggregate target = releaseRepository.findByVersion(targetVersion)
+        ReleaseAggregate release = releaseRepository.findByVersion(targetVersion)
                 .orElseThrow(() -> new AppException(ResponseCode.RELEASE_NOT_FOUND, "release not found: " + targetVersion));
-        if (!target.isReady()) {
+        if (release.getScope() != null && !release.getScope().isBlank() && !target.equals(release.getScope())) {
+            throw new AppException(ResponseCode.RELEASE_NOT_FOUND,
+                    "release " + targetVersion + " belongs to scope " + release.getScope());
+        }
+        if (!release.isReady()) {
             throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED, "release is not READY: " + targetVersion);
         }
         if (!snapshotArtifactPort.manifestExists(targetVersion)) {
             throw new AppException(ResponseCode.RELEASE_NOT_FOUND, "manifest missing for release: " + targetVersion);
         }
-        long expectedActive = activePointerRepository.find(scope)
+        long expectedActive = activePointerRepository.find(target)
                 .map(ActivePointerAggregate::getActiveVersion).orElse(0L);
-        if (!activePointerRepository.compareAndSet(scope, expectedActive, targetVersion, op)) {
+        if (!activePointerRepository.compareAndSet(target, expectedActive, targetVersion, op)) {
             throw new AppException(ResponseCode.POINTER_CAS_CONFLICT, "active pointer changed concurrently");
         }
         String safeReason = jsonEscape(reason);
-        audit("POINTER", scope, "ROLLBACK",
+        audit("POINTER", target, "ROLLBACK",
                 "{\"activeVersion\":" + expectedActive + "}",
                 "{\"activeVersion\":" + targetVersion + ",\"reason\":\"" + safeReason + "\"}", op);
-        return detail(targetVersion);
+        return detail(target, targetVersion);
     }
 
     @Override
-    public List<ReleaseResponseDTO> list() {
-        return releaseRepository.list().stream().map(this::toReleaseResponse).toList();
+    public List<ReleaseResponseDTO> list(String scope) {
+        return releaseRepository.list(targetScope(scope)).stream().map(this::toReleaseResponse).toList();
     }
 
     @Override
-    public ReleaseResponseDTO detail(Long version) {
+    public ReleaseResponseDTO detail(String scope, Long version) {
+        String target = targetScope(scope);
         if (version == null) {
             throw new AppException(ResponseCode.RELEASE_NOT_FOUND, "version is required");
         }
         ReleaseAggregate aggregate = releaseRepository.findByVersion(version)
                 .orElseThrow(() -> new AppException(ResponseCode.RELEASE_NOT_FOUND, "release not found: " + version));
+        if (aggregate.getScope() != null && !aggregate.getScope().isBlank()
+                && !target.equals(aggregate.getScope())) {
+            throw new AppException(ResponseCode.RELEASE_NOT_FOUND,
+                    "release " + version + " belongs to scope " + aggregate.getScope());
+        }
         return toReleaseResponse(aggregate);
     }
 
     @Override
-    public PointerResponseDTO pointer() {
-        ActivePointerAggregate pointer = activePointerRepository.find(scope)
+    public PointerResponseDTO pointer(String scope) {
+        String target = targetScope(scope);
+        ActivePointerAggregate pointer = activePointerRepository.find(target)
                 .orElseGet(() -> ActivePointerAggregate.builder()
-                        .scope(scope).activeVersion(0L).emergencyDisabled(false).rowVersion(0).build());
+                        .scope(target).activeVersion(0L).emergencyDisabled(false).rowVersion(0).build());
         return toPointerResponse(pointer);
     }
 
     @Override
-    public void emergency(boolean disabled, String reason, LocalDateTime until, String operator) {
+    public void emergency(String scope, boolean disabled, String reason, LocalDateTime until, String operator) {
+        String target = targetScope(scope);
         String op = operatorOf(operator);
         if (disabled && (reason == null || reason.isBlank())) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "reason is required when enabling emergency");
@@ -270,53 +292,55 @@ public class ReleaseCaseImpl implements IReleaseCase {
         }
         String trimmedReason = disabled ? reason.trim() : null;
         LocalDateTime effectiveUntil = disabled ? until : null;
-        if (!activePointerRepository.setEmergency(scope, disabled, trimmedReason, effectiveUntil, op)) {
-            throw new AppException(ResponseCode.NOT_FOUND, "active pointer not found: " + scope);
+        if (!activePointerRepository.setEmergency(target, disabled, trimmedReason, effectiveUntil, op)) {
+            throw new AppException(ResponseCode.NOT_FOUND, "active pointer not found: " + target);
         }
         String untilJson = effectiveUntil == null ? "null" : "\"" + effectiveUntil + "\"";
-        audit("POINTER", scope, disabled ? "EMERGENCY_DISABLE" : "EMERGENCY_ENABLE",
+        audit("POINTER", target, disabled ? "EMERGENCY_DISABLE" : "EMERGENCY_ENABLE",
                 null, "{\"emergencyDisabled\":" + disabled + ",\"reason\":\"" + jsonEscape(trimmedReason)
                         + "\",\"emergencyUntil\":" + untilJson + "}", op);
     }
 
     @Override
     public boolean autoRecoverEmergency() {
-        ActivePointerAggregate pointer = activePointerRepository.find(scope).orElse(null);
-        if (pointer == null || !Boolean.TRUE.equals(pointer.getEmergencyDisabled())
-                || pointer.getEmergencyUntil() == null) {
-            return false;
+        boolean recovered = false;
+        for (ReleaseScopeEntity scopeEntity : scopeRepository.listAll()) {
+            ActivePointerAggregate pointer = activePointerRepository.find(scopeEntity.getScope()).orElse(null);
+            if (pointer == null || !Boolean.TRUE.equals(pointer.getEmergencyDisabled())
+                    || pointer.getEmergencyUntil() == null
+                    || LocalDateTime.now().isBefore(pointer.getEmergencyUntil())) {
+                continue;
+            }
+            if (activePointerRepository.setEmergency(pointer.getScope(), false, null, null, "scheduler")) {
+                audit("POINTER", pointer.getScope(), "EMERGENCY_AUTO_ENABLE", null,
+                        "{\"emergencyDisabled\":false,\"reason\":\"until " + pointer.getEmergencyUntil()
+                                + " reached\"}", "scheduler");
+                recovered = true;
+            }
         }
-        LocalDateTime now = LocalDateTime.now();
-        if (now.isBefore(pointer.getEmergencyUntil())) {
-            return false;
-        }
-        if (!activePointerRepository.setEmergency(scope, false, null, null, "scheduler")) {
-            return false;
-        }
-        audit("POINTER", scope, "EMERGENCY_AUTO_ENABLE", null,
-                "{\"emergencyDisabled\":false,\"reason\":\"until " + pointer.getEmergencyUntil() + " reached\"}",
-                "scheduler");
-        return true;
+        return recovered;
     }
 
     @Override
-    public ReleaseDiffDTO diff(Long fromVersion, Long toVersion) {
+    public ReleaseDiffDTO diff(String scope, Long fromVersion, Long toVersion) {
+        String target = targetScope(scope);
         if (fromVersion == null || toVersion == null) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "from and to versions are required");
         }
         if (fromVersion.equals(toVersion)) {
             return ReleaseDiffDTO.builder().fromVersion(fromVersion).toVersion(toVersion).build();
         }
-        SnapshotContent before = loadContent(fromVersion);
-        SnapshotContent after = loadContent(toVersion);
+        SnapshotContent before = loadContent(target, fromVersion);
+        SnapshotContent after = loadContent(target, toVersion);
         return diffContents(fromVersion, toVersion, before, after);
     }
 
     @Override
-    public ReleaseDiffDTO draftDiff(Long baseVersion) {
-        long base = baseVersion != null ? baseVersion : pointer().getActiveVersion();
-        SnapshotContent before = loadContent(base);
-        DraftContent draft = draftContent(collect());
+    public ReleaseDiffDTO draftDiff(String scope, Long baseVersion) {
+        String target = targetScope(scope);
+        long base = baseVersion != null ? baseVersion : pointer(target).getActiveVersion();
+        SnapshotContent before = loadContent(target, base);
+        DraftContent draft = draftContent(collect(target));
         ReleaseDiffDTO dto = diffContents(base, 0L, before, draft.content);
         dto.setDraft(true);
         return dto;
@@ -384,15 +408,18 @@ public class ReleaseCaseImpl implements IReleaseCase {
     // ==================== 发布审批与定时发布 ====================
 
     @Override
-    public List<ReleaseApprovalResponseDTO> listApprovals(int limit) {
+    public List<ReleaseApprovalResponseDTO> listApprovals(String scope, int limit) {
+        String target = targetScope(scope);
         int safeLimit = Math.max(1, Math.min(limit, 200));
-        return approvalRepository.listByScope(scope, safeLimit).stream().map(this::toApprovalResponse).toList();
+        return approvalRepository.listByScope(target, safeLimit).stream().map(this::toApprovalResponse).toList();
     }
 
     @Override
-    public ReleaseApprovalResponseDTO submitApproval(String operator, String note, LocalDateTime publishAt) {
+    public ReleaseApprovalResponseDTO submitApproval(String scope, String operator, String note,
+                                                     LocalDateTime publishAt) {
+        String target = targetScope(scope);
         String op = operatorOf(operator);
-        ReleaseValidateCommandEntity command = collect();
+        ReleaseValidateCommandEntity command = collect(target);
         ReleaseValidateBackEntity report = releaseValidateService.validate(command);
         if (report.hasErrors()) {
             throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED, String.join("; ", report.getErrors()));
@@ -402,7 +429,7 @@ public class ReleaseCaseImpl implements IReleaseCase {
         }
         String fingerprint = draftContent(command).fingerprint;
         ReleaseApprovalEntity entity = ReleaseApprovalEntity.builder()
-                .scope(scope)
+                .scope(target)
                 .status(APPROVAL_PENDING)
                 .draftFingerprint(fingerprint)
                 .note(note)
@@ -489,7 +516,7 @@ public class ReleaseCaseImpl implements IReleaseCase {
             try {
                 String note = "定时发布" + (entity.getNote() == null || entity.getNote().isBlank()
                         ? "" : "：" + entity.getNote());
-                publish("scheduler", note, entity.getId());
+                publish(entity.getScope(), "scheduler", note, entity.getId());
                 executed++;
             } catch (RuntimeException e) {
                 entity.setScheduleStatus(SCHEDULE_FAILED);
@@ -507,12 +534,8 @@ public class ReleaseCaseImpl implements IReleaseCase {
         if (id == null) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "approval id is required");
         }
-        ReleaseApprovalEntity entity = approvalRepository.findById(id)
+        return approvalRepository.findById(id)
                 .orElseThrow(() -> new AppException(ResponseCode.NOT_FOUND, "approval not found: " + id));
-        if (!scope.equals(entity.getScope())) {
-            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "approval scope mismatch");
-        }
-        return entity;
     }
 
     private ReleaseApprovalResponseDTO toApprovalResponse(ReleaseApprovalEntity e) {
@@ -641,13 +664,18 @@ public class ReleaseCaseImpl implements IReleaseCase {
         return value == null ? null : value.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}");
     }
 
-    private SnapshotContent loadContent(long version) {
+    private SnapshotContent loadContent(String targetScope, long version) {
         SnapshotContent content = new SnapshotContent();
         if (version <= 0) {
             return content;
         }
         ReleaseAggregate release = releaseRepository.findByVersion(version)
                 .orElseThrow(() -> new AppException(ResponseCode.RELEASE_NOT_FOUND, "release not found: " + version));
+        if (release.getScope() != null && !release.getScope().isBlank()
+                && !targetScope.equals(release.getScope())) {
+            throw new AppException(ResponseCode.RELEASE_NOT_FOUND,
+                    "release " + version + " belongs to scope " + release.getScope());
+        }
         if (!release.isReady()) {
             throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED, "release is not READY: " + version);
         }
@@ -773,9 +801,9 @@ public class ReleaseCaseImpl implements IReleaseCase {
                 .build()).toList();
     }
 
-    private ReleaseValidateCommandEntity collect() {
+    private ReleaseValidateCommandEntity collect(String targetScope) {
         return ReleaseValidateCommandEntity.builder()
-                .scope(scope)
+                .scope(targetScope)
                 .defaultLocale(LocaleTagVO.parse(defaultLocale).getTag())
                 .materializeFallback(materializeFallback)
                 .requireReviewed(requireReviewed)
@@ -784,9 +812,21 @@ public class ReleaseCaseImpl implements IReleaseCase {
                 .keys(keyRepository.listForSnapshot())
                 .localeRegistry(localeRegistryRepository.load())
                 .namespaces(namespaceRepository.listAll())
-                .ruleSet(ruleSetRepository.loadByScope(scope))
+                .ruleSet(ruleSetRepository.loadByScope(targetScope))
                 .mappingSets(mappingSetRepository.listAll())
+                .glossary(glossaryRepository.list(null, null))
                 .build();
+    }
+
+    private String targetScope(String requested) {
+        String value = requested == null || requested.isBlank() ? defaultScope : requested.trim();
+        String normalized = value == null || value.isBlank() ? "default" : value;
+        ReleaseScopeEntity scopeEntity = scopeRepository.find(normalized)
+                .orElseThrow(() -> new AppException(ResponseCode.NOT_FOUND, "scope not found: " + normalized));
+        if (!Boolean.TRUE.equals(scopeEntity.getEnabled())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "scope disabled: " + normalized);
+        }
+        return normalized;
     }
 
     private void audit(String targetType, String targetId, String action, String before, String after, String operator) {
