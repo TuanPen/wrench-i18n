@@ -57,7 +57,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 | `server.port` | `18080` | 数据面端口（同机需与网关不同端口） |
 | `instance-id` | `local` | 实例标识，用于状态观测与版本收敛 |
 | `data-dir` | `./data/i18n` | 本地缓存目录（`pointer.json`、`manifests/`、`blobs/`） |
-| `internal-token` | 空 | 与控制面 `I18N_INTERNAL_TOKEN` 一致 |
+| `internal-token` | 空 | 与控制面 `I18N_INTERNAL_TOKEN` 一致；配置后 `/inner/v1/{transform,simulate,status,locale/resolve}` 需 `X-Internal-Token`，缺失/不一致返回 401；未配置时生产 profile 拒绝启动并告警 |
 | `distribution.base-url` | `http://127.0.0.1:8080` | 控制面地址（控制台服务）；远程模式指向控制台内网地址 |
 | `distribution.connect-timeout-ms` / `read-timeout-ms` | `200` / `3000` | 分发调用超时 |
 | `poll.enabled` / `poll.interval-ms` / `poll.jitter-ms` | `true` / `10000` / `3000` | 版本轮询 |
@@ -95,6 +95,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 |---|---|---|
 | `enabled` | `true` | 是否启用钩子自动装配 |
 | `sidecar-url` | `http://127.0.0.1:18080` | 数据面地址；同机走回环 |
+| `internal-token` | 空 | 调数据面 `/inner/v1/transform` 的 `X-Internal-Token`；数据面配置令牌时必填且保持一致 |
 | `connect-timeout-ms` | `50` | 连接超时 |
 | `read-timeout-ms` | `30` | 单次调用总超时上限（生产建议 30–50ms） |
 | `max-body-bytes` | `262144` | 有界缓冲上限；超限自动切流式透传 |
@@ -147,8 +148,8 @@ curl -s -X POST "$B/api/v1/admin/pointer/emergency-enable" -H "Authorization: Be
 ### 5.2 观测
 
 ```bash
-# 数据面状态（每个实例都看，确认版本收敛）
-curl -s http://127.0.0.1:18080/inner/v1/status
+# 数据面状态（每个实例都看，确认版本收敛；配置了 I18N_INTERNAL_TOKEN 时需带头）
+curl -s http://127.0.0.1:18080/inner/v1/status -H "X-Internal-Token: ${I18N_INTERNAL_TOKEN:-}"
 # 控制面当前指针与发布列表（控制台 8080，需登录令牌）
 curl -s http://127.0.0.1:8080/api/v1/admin/pointer -H "Authorization: Bearer $TOKEN"
 curl -s http://127.0.0.1:8080/api/v1/admin/releases -H "Authorization: Bearer $TOKEN"
@@ -208,8 +209,8 @@ curl -s http://127.0.0.1:8080/actuator/prometheus | grep -E "jvm_|http_server"
 
 ## 9. 安全清单
 
-- `I18N_INTERNAL_TOKEN` 必须随机且仅控制面/数据面知晓；不要提交到仓库；生产环境未设置时控制台启动失败。
-- 数据面默认监听回环；远程模式需用内网/安全组限制仅网关可达，不要暴露公网；`/actuator/prometheus` 与 `/actuator/health` 同样仅内网开放。
-- 权限模型：预置角色「国际化管理员（全部）/国际化编辑（配置+发布回滚）/国际化译员（仅译文编辑与审校）」，管理接口通过 `i18n:*` 权限串鉴权；所有配置写操作、发布/回滚/应急（含原因）均写审计日志。默认账号 `admin/admin123` 在生产 profile 启动时会被拦截；同时校验 `TOKEN_SECRET` 非默认与 `I18N_INTERNAL_TOKEN` 非空。
+- `I18N_INTERNAL_TOKEN` 必须随机且仅控制台/数据面/网关钩子知晓；不要提交到仓库；生产环境未设置时控制台与数据面启动失败。配置后数据面 `/inner/v1/{transform,simulate,status,locale/resolve}` 统一校验 `X-Internal-Token`（401）；分发与缺词上报接口同样校验。
+- 数据面默认监听回环；远程模式需用内网/安全组限制仅网关可达，不要暴露公网；`/actuator/prometheus` 与 `/actuator/health` 同样仅内网开放。代理入口 `/**` 仍按网关网络边界保护，不能由最终用户直接访问。
+- 权限模型：预置角色「国际化管理员（全部）/国际化编辑（配置+发布回滚）/国际化译员（仅译文编辑与审校）」，管理接口通过 `i18n:*` 权限串鉴权；所有配置写操作、发布/回滚/应急（含原因）均写审计日志。默认账号 `admin/admin123` 在生产 profile 启动时会被拦截；同时校验 `TOKEN_SECRET` 非默认与 `I18N_INTERNAL_TOKEN` 非空。控制台首次登录（或管理员重置密码后）强制修改初始密码：未改密前除 `/getInfo`、`/getRouters`、`/system/user/profile*`、`/logout` 外接口统一返回 403，前端自动跳到个人中心「修改密码」。
 - 分发接口 `GET /inner/v1/distribution/**` 已校验 `X-Internal-Token`；控制面端口不要直接暴露公网。
 - 数据库、Redis 等基础设施凭据不要写入仓库或镜像，定期轮换并限制来源网段。

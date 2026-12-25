@@ -164,4 +164,24 @@ class HookClientTest {
         assertFalse(result.isChanged());
         assertEquals("degraded", result.getVerdict());
     }
+
+    @Test
+    void sendsInternalTokenWhenConfigured() throws Exception {
+        AtomicReference<String> tokenRef = new AtomicReference<>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/inner/v1/transform", exchange -> {
+            tokenRef.set(exchange.getRequestHeaders().getFirst("X-Internal-Token"));
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().add("X-I18n-Changed", "false");
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        HookProperties properties = new HookProperties();
+        properties.setSidecarUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        properties.setReadTimeoutMs(500);
+        properties.setInternalToken("hook-secret");
+        new HookClient(properties).transform(command()).get(3, TimeUnit.SECONDS);
+        assertEquals("hook-secret", tokenRef.get());
+    }
 }

@@ -16,6 +16,8 @@ public class HookProperties {
     private boolean enabled = true;
     /** 数据面地址；同机部署走回环 */
     private String sidecarUrl = "http://127.0.0.1:18080";
+    /** 数据面内部接口令牌（数据面配置了 internal-token 时必填） */
+    private String internalToken;
     private int connectTimeoutMs = 50;
     /** 单次调用总超时上限（含连接） */
     private int readTimeoutMs = 30;

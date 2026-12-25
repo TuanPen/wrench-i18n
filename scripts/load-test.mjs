@@ -4,6 +4,7 @@
 // 默认：http://127.0.0.1:18080/inner/v1/transform 16 并发 5 秒
 
 const url = process.argv[2] || 'http://127.0.0.1:18080/inner/v1/transform'
+const internalToken = process.env.I18N_INTERNAL_TOKEN || process.env.INTERNAL_TOKEN || ''
 const concurrency = Number(process.argv[3] || 16)
 const durationSec = Number(process.argv[4] || 5)
 const body = JSON.stringify({
@@ -30,7 +31,8 @@ async function worker() {
           'Content-Type': 'application/json',
           'X-I18n-Route': '/api/order/detail',
           'X-I18n-Resp-Content-Type': 'application/json',
-          'Accept-Language': 'en-US'
+          'Accept-Language': 'en-US',
+          ...(internalToken ? { 'X-Internal-Token': internalToken } : {})
         },
         body
       })

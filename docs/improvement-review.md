@@ -14,7 +14,7 @@
 - 接入：翻译代理壳与 Spring Cloud Gateway 薄钩子（有界缓冲、超时、熔断、失败透传）；演示网关 + 上游端到端通过。
 - 热更新：发布、回滚、应急总闸均在一个轮询周期（约 10–15s）内自动生效，无需重启。
 - 应急总闸：开启后忽略请求语言与规则门禁，统一按 `wrench.i18n.sidecar.transform.emergency-locale`（默认 `en-US`）渲染，不返回 `$i18n{...}` 原始标记。
-- 质量：组件 89 个单元测试通过；控制台 Testcontainers 集成 E2E 通过（含审批/定时发布/草稿对比/回滚原因/应急到期自动恢复）；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 14 项冒烟通过；压测基线与性能评估见 `docs/load-baseline.md`、`docs/performance-evaluation.md`。
+- 质量：组件 93 个单元测试通过；控制台 Testcontainers 集成 E2E 通过（含首次登录强制改密与内部接口令牌 401/放行、审批/定时发布/草稿对比/回滚原因/应急到期自动恢复）；全链路手工冒烟通过；`scripts/e2e-smoke.sh` 14 项冒烟通过；压测基线与性能评估见 `docs/load-baseline.md`、`docs/performance-evaluation.md`。
 
 ---
 
@@ -91,7 +91,7 @@
 | 编号   | 状态     | 落地内容                                                                                                           |
 | ---- | ------ | -------------------------------------------------------------------------------------------------------------- |
 | AR-1 | ✅ 已完成  | `SnapshotManageServiceImpl` 同版本比对 `manifestChecksum`，不一致强制重载；补充 4 个单测                                          |
-| AR-2 | ✅ 基本完成 | 管理接口 `@PreAuthorize('i18n:*')`；预置国际化管理员/编辑/译员角色与按钮菜单；全部配置写操作与导入导出写审计；应急开启原因必填；生产 profile 启动校验弱密钥/空内部令牌/默认管理员密码。**剩余**：首次登录强制改密、远程内部接口（`/inner/v1/transform`、`/simulate`、`/status`）token/mTLS |
+| AR-2 | ✅ 已完成 | 管理接口 `@PreAuthorize('i18n:*')`；预置国际化管理员/编辑/译员角色与按钮菜单；全部配置写操作与导入导出写审计；应急开启原因必填；生产 profile 启动校验弱密钥/空内部令牌/默认管理员密码；**首次登录强制改密**（`forceChangePwd` + `PasswordChangeRequiredFilter` 403 拦截 + 前端强制跳转个人中心改密 + 管理员重置密码也强制下次改密，V4 迁移清空默认密码种子）；**内部接口令牌**（数据面 `/inner/v1/{transform,simulate,locale/resolve,status}` 校验 `X-Internal-Token`，网关钩子/控制台模拟器/脚本均透传，未配置时生产 profile 拒绝启动）；TLS/mTLS 由部署层网关/Service Mesh 终止 |
 | AR-3 | ✅ 基本完成 | 控制台与数据面接入 Actuator + Micrometer Prometheus，暴露健康检查与转换/快照/缺词指标。**剩余**：Grafana 看板模板与告警规则文件 |
 | PM-1 | ✅ 已完成  | 词条 CSV/JSON 导出与导入（覆盖开关）、批量审校、批量废弃、按语言复制译文；前端选择列与操作按钮。未做 1000 条导入耗时基准测试 |
 | PM-2 | ✅ 已完成 | 发布默认开启 `require-reviewed`；新增草稿 vs 生效版本差异接口 `GET /releases/draft-diff` 与控制台「草稿对比」；发布审批开关 `wrench.i18n.control.release.require-approval`（控制台环境变量 `I18N_REQUIRE_APPROVAL`，默认 false）；审批单提交/通过/驳回/取消（`i18n:release:approve` 仅管理员，审批人不能与申请人相同，草稿指纹防审批后变更）；定时发布（审批时填 `publishAt`，控制台维护任务扫描执行并记录成功/失败）；回滚必填原因并写入审计 |
@@ -114,9 +114,10 @@
 
 ## 9. 证据索引
 
-- 快照刷新逻辑：`wrench-i18n-domain/src/main/java/vip/changpeng/myi18n/domain/runtime/service/snapshot/SnapshotManageServiceImpl.java`
-- 应急策略与准入/渲染：`.../domain/runtime/service/emergency/EmergencyFallbackPolicy.java`、`.../filter/AdmissionFilter.java`、`.../filter/RenderFilter.java`
+- 快照刷新逻辑：`wrench-i18n-runtime/src/main/java/vip/changpeng/myi18n/domain/runtime/service/snapshot/SnapshotManageServiceImpl.java`
+- 应急策略与准入/渲染：`wrench-i18n-runtime/.../domain/runtime/service/emergency/EmergencyFallbackPolicy.java`、`.../filter/AdmissionFilter.java`、`.../filter/RenderFilter.java`
 - 管理接口：`wrench-i18n-trigger/src/main/java/vip/changpeng/myi18n/trigger/http/admin/*`
+- 强制改密与内部令牌：`wrench-i18n-console-framework/.../security/filter/PasswordChangeRequiredFilter.java`、`wrench-i18n-console-admin/.../db/migration/V4__force_password_change.sql`、`wrench-i18n-runtime/.../trigger/http/common/InternalTokenFilter.java`、`InternalTokenVerifier.java`
 - 审计范围：`wrench-i18n-case/src/main/java/vip/changpeng/myi18n/cases/release/impl/ReleaseCaseImpl.java`
 - 控制台安全与菜单：`wrench-i18n-console-framework/.../SecurityConfig.java`、`wrench-i18n-console-admin/src/main/resources/db/migration/V1__baseline.sql`
 - 表结构唯一维护源：`wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`（组件 `docs/sql/schema.sql` 仅为来源指引）

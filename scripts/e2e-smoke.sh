@@ -32,7 +32,7 @@ contains() {
 echo "== 1. 健康检查 =="
 check "控制台 /actuator/health" bash -c "curl -fsS -m 3 '$CONSOLE_URL/actuator/health' | grep -q '\"status\":\"UP\"'"
 check "数据面 /actuator/health" bash -c "curl -fsS -m 3 '$SIDECAR_URL/actuator/health' | grep -q '\"status\":\"UP\"'"
-check "数据面 /inner/v1/status ready" bash -c "curl -fsS -m 3 '$SIDECAR_URL/inner/v1/status' | grep -q '\"ready\":true'"
+check "数据面 /inner/v1/status ready" bash -c "curl -fsS -m 3 -H 'X-Internal-Token: ${I18N_INTERNAL_TOKEN:-}' '$SIDECAR_URL/inner/v1/status' | grep -q '\"ready\":true'"
 if curl -fsS -m 3 "$WEB_URL" >/dev/null 2>&1; then
   echo "PASS  前端页面可访问 ($WEB_URL)"
   PASS=$((PASS + 1))

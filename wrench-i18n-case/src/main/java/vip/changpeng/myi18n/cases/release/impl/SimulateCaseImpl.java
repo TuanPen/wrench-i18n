@@ -51,6 +51,8 @@ public class SimulateCaseImpl implements ISimulateCase {
     private int maxRetries;
     @Value("${wrench.i18n.control.simulate.retry-backoff-ms:100}")
     private long retryBackoffMs;
+    @Value("${wrench.i18n.control.simulate.internal-token:${wrench.i18n.control.internal-token:}}")
+    private String internalToken;
 
     @Override
     public SimulateResultDTO simulate(SimulateRequestDTO request) {
@@ -74,9 +76,13 @@ public class SimulateCaseImpl implements ISimulateCase {
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(safeConnect))
                 .build();
-        HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(base + "/inner/v1/simulate"))
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(URI.create(base + "/inner/v1/simulate"))
                 .timeout(Duration.ofMillis(safeTimeout))
-                .header("Content-Type", "application/json")
+                .header("Content-Type", "application/json");
+        if (internalToken != null && !internalToken.isBlank()) {
+            requestBuilder.header("X-Internal-Token", internalToken.trim());
+        }
+        HttpRequest httpRequest = requestBuilder
                 .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                 .build();
 

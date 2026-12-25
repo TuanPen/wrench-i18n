@@ -80,6 +80,7 @@ public class HookClient {
                 .timeout(Duration.ofMillis(Math.max(1, properties.getReadTimeoutMs())))
                 .header("Content-Type", "application/octet-stream")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        addHeader(builder, I18nProtocolConstants.HEADER_INTERNAL_TOKEN, properties.getInternalToken());
         addHeader(builder, I18nProtocolConstants.HEADER_REQUEST_ID, command.getRequestId());
         addHeader(builder, I18nProtocolConstants.HEADER_ROUTE, command.getRoute());
         addHeader(builder, I18nProtocolConstants.HEADER_TENANT, command.getTenant());

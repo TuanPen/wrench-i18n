@@ -430,3 +430,13 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - `sidecar-app` 只依赖 `wrench-i18n-runtime`，不再传递 MyBatis、MySQL 驱动、MinIO、Spring Security 与控制面类；`SidecarApplication` 直接扫描 `vip.changpeng.myi18n`（类路径内只有运行时 Bean），去掉 DataSource/MyBatis 排除项。
 - 启动壳不再需要按包名手工隔离；数据面 fat jar 从约 46MB 降至约 27MB，`BOOT-INF/lib` 仅含 `runtime/types/api`。
 - 验证：组件 `mvn clean install` 89 个单测全部通过；控制台 `mvn package` 成功；控制台 Testcontainers 端到端测试通过；独立启动数据面 jar 验证健康检查、无快照 degraded 清洗、`/api/v1/admin/**` 返回 404。
+
+---
+
+## 24. AR-2 收尾：首次登录强制改密与内部接口令牌（2026-12-25）
+
+- **首次登录强制改密**：`SysLoginController.getInfo` 返回 `forceChangePwd`（`sys_user.pwd_update_date` 为空，即从未改密或被管理员重置）；新增 `PasswordChangeRequiredFilter`（挂在 JWT 过滤之后），未改密时仅放行 `/getInfo`、`/getRouters`、`/logout`、`/captchaImage`、`/login`、`/register`、`/system/user/profile*`，其余请求返回 HTTP 403 `{"code":403,"msg":"首次登录必须修改初始密码"}`。`SysUserServiceImpl.resetPwd`（管理员重置）改用 `resetPwdRequireChange` 同时清空 `pwd_update_date`，用户下次登录必须改密；个人中心改密仍写当前时间。前端 `user` store 记录 `forceChangePwd`，路由守卫强制跳到个人中心「修改密码」页，改密成功后刷新信息并回首页。
+- **数据迁移**：控制台新增 `V4__force_password_change.sql`，对仍使用种子默认密码的 `admin`/`ry` 清空 `pwd_update_date`（首次登录触发强制改密）。
+- **内部接口令牌**：`InternalTokenVerifier`（`trigger.http.common`）定义受保护路径 `/inner/v1/{transform,simulate,locale/resolve,status}` 与恒定时间比较；`InternalTokenFilter` 在配置 `wrench.i18n.sidecar.internal-token` 后拦截上述路径，令牌缺失/不一致返回 HTTP 401（`code=4001`）；未配置令牌时放行并在启动时告警，生产 profile 由 `SidecarSafetyCheck` 拒绝启动。
+- **调用方适配**：网关薄钩子新增 `wrench.i18n.hook.internal-token` 并随 `/inner/v1/transform` 请求携带 `X-Internal-Token`；控制台转换模拟器通过 `wrench.i18n.control.simulate.internal-token`（缺省复用 `wrench.i18n.control.internal-token`，即 `I18N_INTERNAL_TOKEN`）携带；冒烟/压测脚本支持 `I18N_INTERNAL_TOKEN` 环境变量带头。代理入口 `/**` 面向最终用户流量，不强制令牌，按网关网络边界保护。
+- **验证**：组件 93 个单测通过（新增令牌校验 3 个、钩子令牌头 1 个）；控制台 Testcontainers E2E 通过（首次登录 403→改密→放行、数据面 `/status` 与 `/transform` 无令牌 401/带令牌 200、模拟器带令牌调用）；前端生产构建通过。

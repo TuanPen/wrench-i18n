@@ -122,13 +122,15 @@ wrench:
 
 操作人通过请求头 `X-Operator` 传入（默认 `admin`）。数据面分发接口：`GET /inner/v1/distribution/{pointer|manifests/{version}|blobs/{sha256}}`（`X-Internal-Token`，与 `I18N_INTERNAL_TOKEN` 对应）。
 
+**内部接口令牌**：配置 `wrench.i18n.sidecar.internal-token`（环境变量 `I18N_INTERNAL_TOKEN`）后，数据面的 `/inner/v1/{transform,simulate,status,locale/resolve}` 必须携带相同 `X-Internal-Token`，缺失或不一致返回 `401`。网关薄钩子通过 `wrench.i18n.hook.internal-token` 携带，控制台模拟器通过 `wrench.i18n.control.simulate.internal-token`（默认复用控制面 `I18N_INTERNAL_TOKEN`）携带。未配置令牌时仅建议回环/本地开发；生产 profile 数据面与控制台均会拒绝启动。
+
 **分发存储切换**：默认 `wrench.i18n.control.distribution.type=local`（写 `local-dir` 目录）；设为 `s3` 时使用 MinIO / S3 兼容存储（`distribution.s3.*`，环境变量 `MINIO_ENDPOINT/MINIO_ACCESS_KEY/MINIO_SECRET_KEY/MINIO_BUCKET/MINIO_REGION`），分发接口从对象存储读取并转发，数据面无需感知。
 
 ## 数据面端口与路径
 
 | 路径 | 用途 |
 |---|---|
-| `/inner/v1/transform` | 标准转换接口（原始 body + `X-I18n-*` 元数据头；响应 `X-I18n-Changed/Verdict/Version/Delta`） |
+| `/inner/v1/transform` | 标准转换接口（原始 body + `X-I18n-*` 元数据头；响应 `X-I18n-Changed/Verdict/Version/Delta`；需 `X-Internal-Token`，未配置令牌时除外） |
 | `/inner/v1/locale/resolve` | 语言协商（可选，入口提前判定） |
 | `/inner/v1/status` | 版本、应急标志、缓存状态 |
 | `/api/**`（按 `proxy.routes` 配置） | 代理入口：转发上游 → 回程转换 → 返回 |
