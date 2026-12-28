@@ -78,6 +78,10 @@ public class TransformServiceImpl implements ITransformService {
         }
         if (session.active()) {
             renderFilter.filter(session);
+        } else if (session.getCommand() != null
+                && MarkerScanFilter.containsPrefix(session.getCommand().getBody())) {
+            // 规则未命中/准入拒绝等未进入渲染的响应：只把裸标记兜底为可读 key，避免前端显示替换符
+            degradedFallbackFilter.sanitize(session);
         }
         return rewriteFilter.filter(session, startNanos);
     }

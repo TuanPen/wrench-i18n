@@ -32,40 +32,69 @@ public class DegradedFallbackFilter {
             session.terminate(VerdictVO.SKIP);
             return;
         }
-        if (cmd.isOptOut() || (cmd.getAppliedVersion() != null && !cmd.getAppliedVersion().isBlank())) {
+        if (skipRequested(cmd)) {
             session.terminate(VerdictVO.SKIP);
             return;
         }
-        byte[] body = cmd.getBody();
-        int maxBytes = cmd.getMaxBodyBytes() == null || cmd.getMaxBodyBytes() <= 0
-                ? DEFAULT_MAX_BODY_BYTES : cmd.getMaxBodyBytes();
-        if (body == null || body.length == 0 || body.length > maxBytes) {
+        if (!contentEligible(cmd)) {
             session.terminate(VerdictVO.DEGRADED);
             return;
         }
-        String encoding = cmd.getContentEncoding();
-        if (encoding != null && !encoding.isBlank() && !"identity".equalsIgnoreCase(encoding.trim())) {
-            session.terminate(VerdictVO.DEGRADED);
-            return;
+        sanitizeBody(session);
+        session.terminate(VerdictVO.DEGRADED);
+    }
+
+    /**
+     * 只把响应里的裸标记替换为可读 key，不改判定状态；不满足清洗条件时返回 false。
+     * 用于规则未命中、准入被拒等未进入渲染阶段的响应。
+     */
+    public boolean sanitize(TransformSessionEntity session) {
+        if (session == null) {
+            return false;
         }
+        TransformCommandEntity cmd = session.getCommand();
+        if (cmd == null || skipRequested(cmd) || !contentEligible(cmd)) {
+            return false;
+        }
+        return sanitizeBody(session);
+    }
+
+    private boolean sanitizeBody(TransformSessionEntity session) {
+        TransformCommandEntity cmd = session.getCommand();
         String baseType = AdmissionFilter.baseContentType(cmd.getContentType());
         boolean plainText = "text/plain".equals(baseType);
-        if (!AdmissionFilter.isJson(baseType) && !plainText) {
-            session.terminate(VerdictVO.DEGRADED);
-            return;
-        }
         try {
-            BodyRewriteResultVO result = bodyCodecPort.rewrite(body, plainText,
+            BodyRewriteResultVO result = bodyCodecPort.rewrite(cmd.getBody(), plainText,
                     (path, value) -> sanitizeValue(value));
             if (result != null && result.isChanged()) {
                 session.setRewrittenBody(result.getBody());
                 session.setBodyChanged(true);
+                return true;
             }
         } catch (RuntimeException e) {
             session.setRewrittenBody(null);
             session.setBodyChanged(false);
         }
-        session.terminate(VerdictVO.DEGRADED);
+        return false;
+    }
+
+    private static boolean skipRequested(TransformCommandEntity cmd) {
+        return cmd.isOptOut() || (cmd.getAppliedVersion() != null && !cmd.getAppliedVersion().isBlank());
+    }
+
+    private static boolean contentEligible(TransformCommandEntity cmd) {
+        byte[] body = cmd.getBody();
+        int maxBytes = cmd.getMaxBodyBytes() == null || cmd.getMaxBodyBytes() <= 0
+                ? DEFAULT_MAX_BODY_BYTES : cmd.getMaxBodyBytes();
+        if (body == null || body.length == 0 || body.length > maxBytes) {
+            return false;
+        }
+        String encoding = cmd.getContentEncoding();
+        if (encoding != null && !encoding.isBlank() && !"identity".equalsIgnoreCase(encoding.trim())) {
+            return false;
+        }
+        String baseType = AdmissionFilter.baseContentType(cmd.getContentType());
+        return AdmissionFilter.isJson(baseType) || "text/plain".equals(baseType);
     }
 
     private RewriteValueVO sanitizeValue(String value) {

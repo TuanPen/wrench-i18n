@@ -83,7 +83,8 @@ public class RenderFilter {
                     || segment.isWholeValue()
                     || session.getSnapshot().embeddedMarkerEnabled(namespace);
             if (!embeddedAllowed || !namespaceAllowed(session, namespace)) {
-                out.append(segment.getText());
+                // 不参与渲染的标记同样兜底为缺省 key，避免 $i18n{...} 原样暴露给前端
+                out.append(missingText(session, namespace, token.getKey()));
                 continue;
             }
             out.append(renderToken(session, token));

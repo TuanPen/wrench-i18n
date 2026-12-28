@@ -100,4 +100,21 @@ class DegradedFallbackFilterTest {
         assertFalse(result.getDelta().getSetHeaders().containsKey("X-I18n-Applied"));
         assertTrue(result.getDelta().getRemoveHeaders().contains("ETag"));
     }
+
+    @Test
+    void sanitizeCleansMarkersWithoutTouchingVerdict() {
+        TransformSessionEntity session = session("Hi $i18n{order.action.cancel}!", false, "text/plain");
+        assertTrue(filter.sanitize(session));
+        assertTrue(session.isBodyChanged());
+        assertEquals("Hi order.action.cancel!", new String(session.getRewrittenBody(), StandardCharsets.UTF_8));
+        assertEquals(null, session.getVerdict());
+        assertFalse(session.isTerminated());
+    }
+
+    @Test
+    void sanitizeSkipsOptOutAndOversize() {
+        TransformSessionEntity optOut = session("Hi $i18n{order.action.cancel}", true, "text/plain");
+        assertFalse(filter.sanitize(optOut));
+        assertFalse(optOut.isBodyChanged());
+    }
 }
