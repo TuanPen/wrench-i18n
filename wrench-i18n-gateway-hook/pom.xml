@@ -15,7 +15,7 @@
     <dependencies>
         <dependency>
             <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-api</artifactId>
+            <artifactId>wrench-i18n-protocol</artifactId>
         </dependency>
         <!-- 仅网关侧使用；宿主网关自行提供 Spring Cloud Gateway -->
         <dependency>

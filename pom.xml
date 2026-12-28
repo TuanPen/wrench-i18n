@@ -20,6 +20,7 @@
 
     <modules>
         <module>wrench-i18n-types</module>
+        <module>wrench-i18n-protocol</module>
         <module>wrench-i18n-api</module>
         <module>wrench-i18n-runtime</module>
         <module>wrench-i18n-domain</module>
@@ -58,6 +59,11 @@
             <dependency>
                 <groupId>vip.changpeng</groupId>
                 <artifactId>wrench-i18n-types</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>vip.changpeng</groupId>
+                <artifactId>wrench-i18n-protocol</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -27,7 +27,8 @@
 ```
 wrench-i18n/
 ├── wrench-i18n-types            # 统一响应、响应码、业务异常
-├── wrench-i18n-api              # 协议常量、DTO
+├── wrench-i18n-protocol         # 对外/数据面协议：协议常量 · 内部 DTO · 压缩工具 · 标记构造器（无控制面依赖）
+├── wrench-i18n-api              # 管理端 DTO（控制面使用）
 ├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存/分发 · inner/proxy 接口与任务
 ├── wrench-i18n-domain           # 控制面领域：catalog · policy · release（复用 runtime 的模型与共享内核）
 ├── wrench-i18n-case             # 控制面用例：catalog · policy · release
@@ -38,7 +39,7 @@ wrench-i18n/
 └── docs/                        # design.md · runbook.md · sql/ · dev-ops/
 ```
 
-依赖方向：`sidecar-app → runtime → api/types`；控制面 `trigger → case → domain → runtime`，`infrastructure → domain/runtime`；`runtime` 不依赖 MyBatis/MySQL/MinIO/控制面，`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `api`（协议常量/DTO）+ JDK `HttpClient`，不依赖 `domain`/`case`/`runtime`/`sidecar`。
+依赖方向：`sidecar-app → runtime → api/protocol/types`（`api` 仍携带控制面模拟 DTO，阶段 2 再迁出）；控制面 `trigger → case → domain → runtime`，`infrastructure → domain/runtime`；`runtime` 不依赖 MyBatis/MySQL/MinIO/控制面，`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `protocol`（协议常量/内部 DTO/压缩工具）+ JDK `HttpClient`，不依赖 `api`/`domain`/`case`/`runtime`/`sidecar`。
 
 ## 快速开始
 
@@ -178,7 +179,7 @@ wrench:
 - 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
 - 数据面包体：只含 `runtime/types/api` 与 Web/Actuator，不再包含控制面、MyBatis、MySQL、MinIO（fat jar 约 27MB，较拆分前 46MB 下降）；编排脚本：`scripts/e2e-smoke.sh`（主链路冒烟，14 项，含 gzip 响应）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
 - 私服与集成测试：核心库发布到 Nexus/Artifactory 与凭据配置见 [`docs/private-maven-repo.md`](docs/private-maven-repo.md)；控制台 Testcontainers E2E（MySQL + Redis + 数据面同步/转换/热更新/回滚/应急/权限/多作用域/协作）位于控制台仓库 `ConsoleSidecarE2ETest`；
-- 使用侧工具：`wrench-i18n-api` 的 `I18nMarker` 构造 `$i18n{key; args}`；`GET /api/v1/admin/keys/constants?format=ts|java|json` 导出 key 常量；CI 校验脚本 `node scripts/key-check.mjs --src ./src,./web/src --keys i18n-keys.json`（导出词条：`GET /api/v1/admin/keys/export?format=json`）；支持环境变量/参数与自测 `node --test scripts/key-check.test.mjs`；
+- 使用侧工具：`wrench-i18n-protocol` 的 `I18nMarker` 构造 `$i18n{key; args}`（仍可用 `wrench-i18n-api` 传递引入）；`GET /api/v1/admin/keys/constants?format=ts|java|json` 导出 key 常量；CI 校验脚本 `node scripts/key-check.mjs --src ./src,./web/src --keys i18n-keys.json`（导出词条：`GET /api/v1/admin/keys/export?format=json`）；支持环境变量/参数与自测 `node --test scripts/key-check.test.mjs`；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
 - Spring Cloud Gateway 薄钩子演示项目：`D:/IdeaProjects/wrench-i18n-scg-demo`。
 

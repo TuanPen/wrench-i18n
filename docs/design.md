@@ -51,7 +51,8 @@
 ```
 wrench-i18n/
 ├── wrench-i18n-types            # Response<T>、ResponseCode、AppException
-├── wrench-i18n-api              # 协议常量（I18nProtocolConstants）、管理端/内部 DTO
+├── wrench-i18n-protocol         # 对外/数据面协议：I18nProtocolConstants、inner DTO、HttpCompressionSupport、I18nMarker
+├── wrench-i18n-api              # 管理端 DTO（控制面使用）
 ├── wrench-i18n-runtime          # 数据面运行时：domain.runtime/shared · cases.runtime · 快照缓存与分发 · inner/proxy/http.common · job · SidecarProperties
 ├── wrench-i18n-domain           # 控制面领域：catalog + policy + release（复用 runtime 领域模型）
 ├── wrench-i18n-case             # 控制面用例：cases.{catalog,policy,release}
@@ -61,7 +62,7 @@ wrench-i18n/
 └── docs/                        # design.md · runbook.md · sql/schema.sql · dev-ops/docker-compose.yml
 ```
 
-依赖规则：`sidecar-app → runtime → api/types`；控制面 `trigger → case → domain → runtime`，`infrastructure → domain/runtime`；`runtime` 不依赖控制面、MyBatis、MySQL、MinIO；`domain` 不依赖基础设施/Web/ORM/JSON 库。`gateway-hook → api`（+ JDK HttpClient，网关依赖 optional），不依赖 `domain`/`case`/`runtime`/`sidecar`。控制面与数据面在**编译期分模块**：sidecar 类路径仅含 `runtime/types/api`，控制面 Bean 不在其类路径中。
+依赖规则：`sidecar-app → runtime → api/protocol/types`；控制面 `trigger → case → domain → runtime`，`infrastructure → domain/runtime`；`runtime` 不依赖控制面、MyBatis、MySQL、MinIO；`domain` 不依赖基础设施/Web/ORM/JSON 库。`gateway-hook → protocol`（+ JDK HttpClient，网关依赖 optional），不依赖 `api`/`domain`/`case`/`runtime`/`sidecar`。控制面与数据面在**编译期分模块**：sidecar 类路径仅含 `runtime/types/api`（`api` 中的模拟 DTO 随阶段 2 迁出），控制面 Bean 不在其类路径中。
 
 **关键包布局**
 
@@ -352,7 +353,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 **模块与依赖**
 
-- `wrench-i18n-gateway-hook`：只依赖 `wrench-i18n-api`（协议常量与 DTO）+ JDK `HttpClient` + Jackson；`spring-cloud-starter-gateway` 为 optional（由宿主网关提供）。
+- `wrench-i18n-gateway-hook`：只依赖 `wrench-i18n-protocol`（协议常量、内部 DTO、压缩工具）+ JDK `HttpClient` + Jackson；`spring-cloud-starter-gateway` 为 optional（由宿主网关提供）。
 - 包结构：`hook.config.HookProperties`、`hook.core.{HookSkipDecider,HookClient,SimpleCircuitBreaker}`、`hook.gateway.I18nGatewayHookFilter`、`hook.autoconfigure.I18nHookAutoConfiguration`；通过 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 自动装配。
 
 **过滤器行为**
@@ -450,5 +451,14 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **审校任务**：`i18n_review_task` 与 `/collab/review-tasks`（创建/列表/完成/取消/统计）；状态 `PENDING → DONE/CANCELLED`，写入审计；控制台「翻译协作」页面集中提供术语库、翻译记忆、机翻、审校任务四个标签；新增 `i18n:collab:view/edit/mt/task` 权限按钮，三个预置角色均授权。
 - **多作用域发布**：`i18n_scope` 管理品牌/租户/环境（`/api/v1/admin/scopes`，`default` 不可停用/删除，新建自动初始化 `i18n_active_pointer` 行）；`i18n_release` 增加 `scope` 列，版本号全局唯一；发布/校验/回滚/差异/审批/应急全部按 scope 隔离，审批单与发布 scope 必须一致、跨 scope 版本回滚/查看被拒绝；定时发布与应急到期自动恢复遍历全部作用域；控制台发布页提供作用域选择。
 - **数据面作用域绑定**：数据面配置 `wrench.i18n.sidecar.release-scope`（环境变量 `I18N_RELEASE_SCOPE`，默认 `default`），拉取指针带 `?scope=`，并校验响应指针 scope 与本地缓存 scope，避免同数据目录串用不同作用域；`/inner/v1/status` 返回 `scope` 字段。
-- **使用侧 SDK 与 CI 校验**：`wrench-i18n-api` 提供 `vip.changpeng.myi18n.api.support.I18nMarker`（`key(...)`/`of(...).arg(...).build()`，数字/布尔裸值、字符串引号转义）；`GET /api/v1/admin/keys/constants?format=ts|java|json&namespace=` 基于 ACTIVE 词条生成常量（TS/Java/JSON），控制台词条页「导出常量」下载；`scripts/key-check.mjs` 扫描源码 `$i18n{...}` 标记，对照 `/keys/export?format=json` 校验 key 存在/状态与占位符参数一致，支持 `--src/--keys/--locales/--ext`，带 `node --test` 自测并接入组件 CI。
+- **使用侧 SDK 与 CI 校验**：`wrench-i18n-protocol` 提供 `vip.changpeng.myi18n.api.support.I18nMarker`（`key(...)`/`of(...).arg(...).build()`，数字/布尔裸值、字符串引号转义）；`GET /api/v1/admin/keys/constants?format=ts|java|json&namespace=` 基于 ACTIVE 词条生成常量（TS/Java/JSON），控制台词条页「导出常量」下载；`scripts/key-check.mjs` 扫描源码 `$i18n{...}` 标记，对照 `/keys/export?format=json` 校验 key 存在/状态与占位符参数一致，支持 `--src/--keys/--locales/--ext`，带 `node --test` 自测并接入组件 CI。
 - **验证**：组件 95 单测 + key-check 4 项测试通过；控制台 Testcontainers E2E 覆盖 brand-a 独立发布且 default 指针不受影响、default 独立回滚、术语门禁拦截/放行、记忆命中、机翻未配置提示、任务完成与统计、常量导出；前端 `build:prod` 与后端打包通过。
+
+
+---
+
+## 26. 组件拆分阶段 0：拆分 protocol，瘦身 gateway-hook（2026-12-28）
+
+- **新增模块 `wrench-i18n-protocol`**：从 `wrench-i18n-api` 迁出 `api.constant.I18nProtocolConstants`、`api.dto.inner.*`（8 个 inner DTO）、`api.util.HttpCompressionSupport`、`api.support.I18nMarker` 及对应 2 个单测；**包名保持不变**，调用方无需改 import。
+- **依赖调整**：`wrench-i18n-gateway-hook` 依赖由 `wrench-i18n-api` 改为 `wrench-i18n-protocol`，依赖树中不再出现 `api` 的 44 个管理端 DTO；`wrench-i18n-api` 保留管理端 DTO 并传递依赖 `protocol` 以兼容现有调用方；`wrench-i18n-runtime` 显式依赖 `protocol` + `api`（`InnerTransformController` 仍引用 `SimulateRequestDTO/SimulateResultDTO`，阶段 2 随控制面迁移处理）。
+- **验证**：组件 `mvn clean install` 全量通过（protocol 2 个 + 既有单测全部通过）；`demo-gateway` `mvn package` 成功（外部依赖坐标 `wrench-i18n-gateway-hook` 不变）；`dependency:tree` 确认 `gateway-hook` 仅依赖 `protocol`。
