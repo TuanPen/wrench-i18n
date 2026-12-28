@@ -20,7 +20,7 @@
         </dependency>
         <dependency>
             <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-runtime</artifactId>
+            <artifactId>wrench-i18n-core</artifactId>
         </dependency>
         <dependency>
             <groupId>org.mybatis.spring.boot</groupId>

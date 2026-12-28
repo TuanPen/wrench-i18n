@@ -28,9 +28,10 @@
 wrench-i18n/
 ├── wrench-i18n-types            # 统一响应、响应码、业务异常
 ├── wrench-i18n-protocol         # 对外/数据面协议：协议常量 · 内部 DTO · 压缩工具 · 标记构造器（无控制面依赖）
-├── wrench-i18n-api              # 管理端 DTO（控制面使用）
+├── wrench-i18n-core             # 控制面/数据面共享内核：快照清单·规则/映射模型·语言标签与模板值对象（无 Web/ORM）
+├── wrench-i18n-api              # 管理端 DTO（仅控制面使用）
 ├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存/分发 · inner/proxy 接口与任务
-├── wrench-i18n-domain           # 控制面领域：catalog · policy · release（复用 runtime 的模型与共享内核）
+├── wrench-i18n-domain           # 控制面领域：catalog · policy · release（依赖 core 共享内核，不依赖 runtime）
 ├── wrench-i18n-case             # 控制面用例：catalog · policy · release
 ├── wrench-i18n-infrastructure   # 控制面适配：dao(+po) · mapper · adapter · gateway · config
 ├── wrench-i18n-trigger          # 控制面入口：http/{admin,distribution}
@@ -39,7 +40,7 @@ wrench-i18n/
 └── docs/                        # design.md · runbook.md · sql/ · dev-ops/
 ```
 
-依赖方向：`sidecar-app → runtime → api/protocol/types`（`api` 仍携带控制面模拟 DTO，阶段 2 再迁出）；控制面 `trigger → case → domain → runtime`，`infrastructure → domain/runtime`；`runtime` 不依赖 MyBatis/MySQL/MinIO/控制面，`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `protocol`（协议常量/内部 DTO/压缩工具）+ JDK `HttpClient`，不依赖 `api`/`domain`/`case`/`runtime`/`sidecar`。
+依赖方向：`sidecar-app → runtime → api/protocol/core/types`（`api` 仍携带控制面模拟 DTO，阶段 2 再迁出）；控制面 `trigger → case → domain → core`，`infrastructure → domain/core`，**控制面四模块不再依赖 `runtime`**；`runtime` 不依赖 MyBatis/MySQL/MinIO/控制面，`domain` 不依赖 Web/ORM/JSON/基础设施。`gateway-hook` 是独立可选模块，只依赖 `protocol`（协议常量/内部 DTO/压缩工具）+ JDK `HttpClient`，不依赖 `api`/`domain`/`case`/`runtime`/`sidecar`。
 
 ## 快速开始
 

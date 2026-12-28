@@ -52,9 +52,10 @@
 wrench-i18n/
 ├── wrench-i18n-types            # Response<T>、ResponseCode、AppException
 ├── wrench-i18n-protocol         # 对外/数据面协议：I18nProtocolConstants、inner DTO、HttpCompressionSupport、I18nMarker
-├── wrench-i18n-api              # 管理端 DTO（控制面使用）
-├── wrench-i18n-runtime          # 数据面运行时：domain.runtime/shared · cases.runtime · 快照缓存与分发 · inner/proxy/http.common · job · SidecarProperties
-├── wrench-i18n-domain           # 控制面领域：catalog + policy + release（复用 runtime 领域模型）
+├── wrench-i18n-core             # 控制面/数据面共享内核：domain.shared.*、domain.policy.model.*、domain.release.model.valobj.*、MissingPolicyEnumVO
+├── wrench-i18n-api              # 管理端 DTO（仅控制面使用）
+├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存与分发 · inner/proxy/http.common · job · SidecarProperties
+├── wrench-i18n-domain           # 控制面领域：catalog + policy + release（依赖 core，不依赖 runtime）
 ├── wrench-i18n-case             # 控制面用例：cases.{catalog,policy,release}
 ├── wrench-i18n-infrastructure   # 控制面适配：adapter/{port,repository} · dao(+po) · gateway · config（ControlProperties）
 ├── wrench-i18n-trigger          # 控制面入口：http/{admin,distribution}
@@ -62,7 +63,7 @@ wrench-i18n/
 └── docs/                        # design.md · runbook.md · sql/schema.sql · dev-ops/docker-compose.yml
 ```
 
-依赖规则：`sidecar-app → runtime → api/protocol/types`；控制面 `trigger → case → domain → runtime`，`infrastructure → domain/runtime`；`runtime` 不依赖控制面、MyBatis、MySQL、MinIO；`domain` 不依赖基础设施/Web/ORM/JSON 库。`gateway-hook → protocol`（+ JDK HttpClient，网关依赖 optional），不依赖 `api`/`domain`/`case`/`runtime`/`sidecar`。控制面与数据面在**编译期分模块**：sidecar 类路径仅含 `runtime/types/api`（`api` 中的模拟 DTO 随阶段 2 迁出），控制面 Bean 不在其类路径中。
+依赖规则：`sidecar-app → runtime → api/protocol/core/types`；控制面 `trigger → case → domain → core`，`infrastructure → domain/core`，控制面四模块不依赖 `runtime`；`runtime` 不依赖控制面、MyBatis、MySQL、MinIO；`domain` 不依赖基础设施/Web/ORM/JSON 库。`gateway-hook → protocol`（+ JDK HttpClient，网关依赖 optional），不依赖 `api`/`domain`/`case`/`runtime`/`sidecar`。控制面与数据面在**编译期分模块**：sidecar 类路径仅含 `runtime/types/api`（`api` 中的模拟 DTO 随阶段 2 迁出），控制面 Bean 不在其类路径中。
 
 **关键包布局**
 
@@ -462,3 +463,19 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **新增模块 `wrench-i18n-protocol`**：从 `wrench-i18n-api` 迁出 `api.constant.I18nProtocolConstants`、`api.dto.inner.*`（8 个 inner DTO）、`api.util.HttpCompressionSupport`、`api.support.I18nMarker` 及对应 2 个单测；**包名保持不变**，调用方无需改 import。
 - **依赖调整**：`wrench-i18n-gateway-hook` 依赖由 `wrench-i18n-api` 改为 `wrench-i18n-protocol`，依赖树中不再出现 `api` 的 44 个管理端 DTO；`wrench-i18n-api` 保留管理端 DTO 并传递依赖 `protocol` 以兼容现有调用方；`wrench-i18n-runtime` 显式依赖 `protocol` + `api`（`InnerTransformController` 仍引用 `SimulateRequestDTO/SimulateResultDTO`，阶段 2 随控制面迁移处理）。
 - **验证**：组件 `mvn clean install` 全量通过（protocol 2 个 + 既有单测全部通过）；`demo-gateway` `mvn package` 成功（外部依赖坐标 `wrench-i18n-gateway-hook` 不变）；`dependency:tree` 确认 `gateway-hook` 仅依赖 `protocol`。
+
+
+---
+
+## 27. 组件拆分阶段 1：抽取共享内核 `wrench-i18n-core`（2026-12-28）
+
+- **新增模块 `wrench-i18n-core`**（仅依赖 `types`，无 Spring/Web/ORM/Jackson）：从 `wrench-i18n-runtime` 迁出控制面与数据面共享的模型，**包名保持不变**：
+  - `domain.shared.*`（`LocaleTagVO`、`MessageTemplateVO`、`PlaceholderKindEnumVO`、`PlaceholderSignatureVO`、`PluralRules`、`ShardBucketRule`、`TemplateRenderException`）；
+  - `domain.policy.model.*`（`RuleSetAggregate`、`MappingSetAggregate`、`RuleEntity`、`MappingEntryEntity` 及 6 个 valobj）；
+  - `domain.release.model.valobj.*`（`SnapshotManifestVO`、`ShardRefVO`、`ArtifactRefVO`）；
+  - `domain.catalog.model.valobj.MissingPolicyEnumVO`；
+  - 对应 4 个单测（`RuleSetAggregateTest`、`RuleConditionVOTest`、`LocaleTagVOTest`、`MessageTemplateVOTest`）一并迁入。
+- **缺词统计归位控制面**：`MissingKeyStatEntity` 与 `IMissingKeyRepository`（仅控制面 `MissingKeyStatCaseImpl` 与 `MissingKeyRepository` 使用）移入 `wrench-i18n-domain`，包名不变。
+- **依赖调整**：`domain`/`case`/`infrastructure`/`trigger` 的 `runtime` 依赖改为 `core`（`domain → types + core`，`case → api + domain + core`，`infrastructure → domain + core`，`trigger → api + case + core`）；`runtime` 显式依赖 `core`；控制台 `console-admin` 增加 `wrench-i18n-runtime` 的 **test scope** 依赖（仅 `ConsoleSidecarE2ETest` 内嵌启动 `SidecarTestApp` 使用），控制台根 pom 的 `dependencyManagement` 同步补充。
+- **实际迁移面**：共享类只有 21 个（不是原先预估的 30+ 模板/编解码类）；控制面快照编码在 `infrastructure.adapter.port.control.SnapshotCodecPort`，不引用运行时的 `CompiledSnapshotAggregate`/`CompiledShardVO`，故模板渲染与编译模型仍留在 runtime。
+- **验证**：组件 `mvn clean install` 全量通过（core 31 个测试 + 其余全部通过）；`dependency:tree` 确认 4 个控制面模块不再出现 `wrench-i18n-runtime`；控制台 `mvn test-compile`（含 E2E 测试源码）通过；`demo-gateway` 编译通过。
