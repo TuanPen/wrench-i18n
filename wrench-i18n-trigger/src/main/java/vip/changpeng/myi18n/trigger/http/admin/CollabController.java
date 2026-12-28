@@ -19,11 +19,13 @@ import vip.changpeng.myi18n.api.dto.admin.MemoryHitDTO;
 import vip.changpeng.myi18n.api.dto.admin.ReviewTaskDTO;
 import vip.changpeng.myi18n.api.dto.admin.ReviewTaskSaveRequestDTO;
 import vip.changpeng.myi18n.api.dto.admin.ReviewTaskStatsDTO;
+import vip.changpeng.myi18n.api.dto.admin.UserMessageDTO;
 import vip.changpeng.myi18n.cases.collab.ICollabCase;
 import vip.changpeng.myi18n.cases.release.IControlAuditCase;
 import vip.changpeng.myi18n.types.common.Response;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/collab")
@@ -114,5 +116,30 @@ public class CollabController {
         ReviewTaskDTO result = collabCase.cancelReviewTask(id, operator);
         auditCase.record("REVIEW_TASK", String.valueOf(id), "CANCEL", null, result, operator);
         return Response.ok(result);
+    }
+
+    // ==================== 站内消息（任何登录用户只能看/操作自己的消息） ====================
+
+    @GetMapping("/messages")
+    public Response<List<UserMessageDTO>> messages(@RequestParam(required = false, defaultValue = "false") boolean unreadOnly,
+                                                   @RequestParam(required = false, defaultValue = "20") int limit,
+                                                   @RequestHeader(value = "X-Operator", required = false) String operator) {
+        return Response.ok(collabCase.listMessages(operator, unreadOnly, limit));
+    }
+
+    @GetMapping("/messages/unread-count")
+    public Response<Map<String, Long>> unreadMessageCount(@RequestHeader(value = "X-Operator", required = false) String operator) {
+        return Response.ok(Map.of("count", collabCase.countUnreadMessages(operator)));
+    }
+
+    @PostMapping("/messages/{id}/read")
+    public Response<Integer> markMessageRead(@PathVariable Long id,
+                                             @RequestHeader(value = "X-Operator", required = false) String operator) {
+        return Response.ok(collabCase.markMessageRead(id, operator));
+    }
+
+    @PostMapping("/messages/read-all")
+    public Response<Integer> markAllMessagesRead(@RequestHeader(value = "X-Operator", required = false) String operator) {
+        return Response.ok(collabCase.markAllMessagesRead(operator));
     }
 }

@@ -1,6 +1,7 @@
 package vip.changpeng.myi18n.cases.collab.impl;
 
 import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import vip.changpeng.myi18n.api.dto.admin.GlossaryTermDTO;
 import vip.changpeng.myi18n.api.dto.admin.MachineTranslateRequestDTO;
@@ -9,6 +10,7 @@ import vip.changpeng.myi18n.api.dto.admin.MemoryHitDTO;
 import vip.changpeng.myi18n.api.dto.admin.ReviewTaskDTO;
 import vip.changpeng.myi18n.api.dto.admin.ReviewTaskSaveRequestDTO;
 import vip.changpeng.myi18n.api.dto.admin.ReviewTaskStatsDTO;
+import vip.changpeng.myi18n.api.dto.admin.UserMessageDTO;
 import vip.changpeng.myi18n.cases.collab.ICollabCase;
 import vip.changpeng.myi18n.domain.catalog.adapter.repository.IKeyRepository;
 import vip.changpeng.myi18n.domain.catalog.model.aggregate.KeyAggregate;
@@ -17,12 +19,15 @@ import vip.changpeng.myi18n.domain.catalog.model.valobj.TranslationStatusEnumVO;
 import vip.changpeng.myi18n.domain.collab.adapter.port.IMachineTranslationPort;
 import vip.changpeng.myi18n.domain.collab.adapter.repository.IGlossaryRepository;
 import vip.changpeng.myi18n.domain.collab.adapter.repository.IReviewTaskRepository;
+import vip.changpeng.myi18n.domain.collab.adapter.repository.IUserMessageRepository;
 import vip.changpeng.myi18n.domain.collab.model.entity.GlossaryTermEntity;
 import vip.changpeng.myi18n.domain.collab.model.entity.ReviewTaskEntity;
+import vip.changpeng.myi18n.domain.collab.model.entity.UserMessageEntity;
 import vip.changpeng.myi18n.types.enums.ResponseCode;
 import vip.changpeng.myi18n.types.exception.AppException;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -41,6 +46,10 @@ public class CollabCaseImpl implements ICollabCase {
     private static final String DONE = "DONE";
     private static final String CANCELLED = "CANCELLED";
     private static final int MAX_MT_TEXTS = 20;
+    private static final String BIZ_REVIEW_TASK = "REVIEW_TASK";
+    private static final String MSG_TASK_ASSIGN = "TASK_ASSIGN";
+    private static final String MSG_TASK_REMIND = "TASK_REMIND";
+    private static final DateTimeFormatter DUE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     @Resource
     private IGlossaryRepository glossaryRepository;
@@ -50,6 +59,12 @@ public class CollabCaseImpl implements ICollabCase {
     private IKeyRepository keyRepository;
     @Resource
     private IMachineTranslationPort machineTranslationPort;
+    @Resource
+    private IUserMessageRepository userMessageRepository;
+
+    /** 审校任务提醒间隔（分钟） */
+    @Value("${wrench.i18n.control.collab.task-remind.interval-minutes:30}")
+    private long remindIntervalMinutes;
 
     @Override
     public List<GlossaryTermDTO> listGlossary(String namespace, String locale) {
@@ -208,6 +223,10 @@ public class CollabCaseImpl implements ICollabCase {
                 .build();
         long id = reviewTaskRepository.save(entity);
         entity.setId(id);
+        String dueText = entity.getDueDate() == null ? "未设置截止时间" : entity.getDueDate().format(DUE_FMT);
+        sendMessage(entity.getAssignee(), "新的审校任务：" + title,
+                "您有 " + keyIds.size() + " 条「" + namespace + " / " + locale + "」译文需要审校，请于 " + dueText + " 前完成。",
+                MSG_TASK_ASSIGN, BIZ_REVIEW_TASK, id, now);
         return toTaskDTO(entity);
     }
 
@@ -251,6 +270,8 @@ public class CollabCaseImpl implements ICollabCase {
         entity.setUpdatedBy(operator == null || operator.isBlank() ? "admin" : operator.trim());
         entity.setUpdateTime(LocalDateTime.now());
         reviewTaskRepository.update(entity);
+        // 完成或取消后停止提醒，并把该任务相关未读消息标记为已读
+        userMessageRepository.markReadByBiz(BIZ_REVIEW_TASK, id);
         return toTaskDTO(entity);
     }
 
@@ -290,6 +311,124 @@ public class CollabCaseImpl implements ICollabCase {
             }
         }
         return null;
+    }
+
+    @Override
+    public List<UserMessageDTO> listMessages(String userName, boolean unreadOnly, int limit) {
+        String user = requireUser(userName);
+        int safeLimit = Math.max(1, Math.min(limit <= 0 ? 20 : limit, 100));
+        return userMessageRepository.list(user, unreadOnly, safeLimit).stream().map(this::toMessageDTO).toList();
+    }
+
+    @Override
+    public long countUnreadMessages(String userName) {
+        return userMessageRepository.countUnread(requireUser(userName));
+    }
+
+    @Override
+    public int markMessageRead(Long id, String userName) {
+        if (id == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "id is required");
+        }
+        return userMessageRepository.markRead(id, requireUser(userName));
+    }
+
+    @Override
+    public int markAllMessagesRead(String userName) {
+        return userMessageRepository.markAllRead(requireUser(userName));
+    }
+
+    @Override
+    public int sendReviewTaskReminders() {
+        List<ReviewTaskEntity> tasks = reviewTaskRepository.list(PENDING, null, 500);
+        if (tasks.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        int count = 0;
+        for (ReviewTaskEntity task : tasks) {
+            if (task.getAssignee() == null || task.getAssignee().isBlank()) {
+                continue;
+            }
+            List<Long> keyIds = parseKeyIds(task.getKeyIds());
+            int total = keyIds.size();
+            int reviewed = 0;
+            for (Long keyId : keyIds) {
+                Optional<KeyAggregate> keyOpt = keyRepository.findById(keyId);
+                if (keyOpt.isPresent() && isReviewed(keyOpt.get(), task.getLocale())) {
+                    reviewed++;
+                }
+            }
+            // 最近一条消息（分配或上一次提醒）距今不足提醒间隔时跳过
+            Optional<UserMessageEntity> latest = userMessageRepository.findLatestByBiz(
+                    task.getAssignee(), BIZ_REVIEW_TASK, task.getId());
+            if (latest.isPresent()) {
+                LocalDateTime last = latest.get().getUpdateTime() != null
+                        ? latest.get().getUpdateTime() : latest.get().getCreateTime();
+                if (last != null && last.isAfter(now.minusMinutes(Math.max(0, remindIntervalMinutes)))) {
+                    continue;
+                }
+            }
+            String dueText = task.getDueDate() == null ? "未设置截止时间" : task.getDueDate().format(DUE_FMT);
+            boolean overdue = task.getDueDate() != null && task.getDueDate().isBefore(now);
+            String title;
+            String content;
+            if (total > 0 && reviewed >= total) {
+                title = "审校任务待确认：" + task.getTitle();
+                content = "「" + task.getNamespace() + " / " + task.getLocale() + "」关联的 " + total
+                        + " 条译文已全部审校，请确认完成任务；截止时间：" + dueText + "。";
+            } else {
+                String remain = total > 0
+                        ? "已审校 " + reviewed + " / " + total + " 条，还有 " + (total - reviewed) + " 条待审校"
+                        : "任务尚未完成";
+                title = (overdue ? "审校任务已超期：" : "审校任务提醒：") + task.getTitle();
+                content = "「" + task.getNamespace() + " / " + task.getLocale() + "」" + remain
+                        + "；截止时间：" + dueText + (overdue ? "（已超期）" : "") + "。";
+            }
+            Optional<UserMessageEntity> unread = userMessageRepository.findUnreadReminder(
+                    task.getAssignee(), BIZ_REVIEW_TASK, task.getId(), MSG_TASK_REMIND);
+            if (unread.isPresent()) {
+                UserMessageEntity m = unread.get();
+                m.setTitle(title);
+                m.setContent(content);
+                m.setUpdateTime(now);
+                userMessageRepository.update(m);
+            } else {
+                sendMessage(task.getAssignee(), title, content, MSG_TASK_REMIND, BIZ_REVIEW_TASK, task.getId(), now);
+            }
+            count++;
+        }
+        return count;
+    }
+
+    private void sendMessage(String userName, String title, String content, String msgType,
+                             String bizType, Long bizId, LocalDateTime now) {
+        userMessageRepository.save(UserMessageEntity.builder()
+                .userName(userName)
+                .title(title)
+                .content(content == null ? "" : content)
+                .msgType(msgType)
+                .bizType(bizType)
+                .bizId(bizId)
+                .readFlag(0)
+                .createTime(now)
+                .updateTime(now)
+                .build());
+    }
+
+    private static String requireUser(String userName) {
+        if (userName == null || userName.isBlank()) {
+            throw new AppException(ResponseCode.UNAUTHORIZED, "未登录用户无法查看站内消息");
+        }
+        return userName.trim();
+    }
+
+    private UserMessageDTO toMessageDTO(UserMessageEntity e) {
+        return UserMessageDTO.builder()
+                .id(e.getId()).userName(e.getUserName()).title(e.getTitle()).content(e.getContent())
+                .msgType(e.getMsgType()).bizType(e.getBizType()).bizId(e.getBizId())
+                .read(e.getReadFlag() != null && e.getReadFlag() == 1)
+                .createTime(e.getCreateTime()).updateTime(e.getUpdateTime()).build();
     }
 
     private GlossaryTermDTO toGlossaryDTO(GlossaryTermEntity e) {
