@@ -48,6 +48,7 @@ public class LocaleRegistryServiceImpl implements ILocaleRegistryService {
                 .enabled(entity.getEnabled() == null || entity.getEnabled())
                 .displayName(entity.getDisplayName() == null || entity.getDisplayName().isBlank()
                         ? tag : entity.getDisplayName().trim())
+                .remark(normalizeRemark(entity.getRemark()))
                 .sort(entity.getSort() == null ? 0 : entity.getSort())
                 .updateTime(now)
                 .build();
@@ -72,6 +73,17 @@ public class LocaleRegistryServiceImpl implements ILocaleRegistryService {
         next.assertValid();
         localeRegistryRepository.save(next);
         return next.find(tag).orElse(toSave);
+    }
+
+    private static String normalizeRemark(String remark) {
+        if (remark == null || remark.isBlank()) {
+            return "";
+        }
+        String trimmed = remark.trim();
+        if (trimmed.length() > 255) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "remark too long (max 255)");
+        }
+        return trimmed;
     }
 
     private static String normalizeAliases(String aliasCodes) {

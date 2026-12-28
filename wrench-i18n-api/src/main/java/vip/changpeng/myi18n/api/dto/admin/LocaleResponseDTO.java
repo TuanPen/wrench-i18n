@@ -19,6 +19,8 @@ public class LocaleResponseDTO {
     private String direction;
     private Boolean enabled;
     private String displayName;
+    /** 中文备注，说明这是什么语言 */
+    private String remark;
     private Integer sort;
     private java.time.LocalDateTime createTime;
     private java.time.LocalDateTime updateTime;

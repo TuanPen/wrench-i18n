@@ -24,6 +24,8 @@ public class LocalePO {
     private Integer enabled;
     /** 语言显示名 */
     private String displayName;
+    /** 中文备注，说明这是什么语言 */
+    private String remark;
     /** 排序号，越小越靠前 */
     private Integer sort;
     /** 创建时间 */

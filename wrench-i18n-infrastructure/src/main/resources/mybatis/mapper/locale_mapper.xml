@@ -7,9 +7,9 @@
     </select>
 
     <insert id="upsert" parameterType="vip.changpeng.myi18n.infrastructure.dao.po.LocalePO">
-        insert into i18n_locale (locale_tag, alias_codes, fallback, direction, enabled, display_name, sort,
+        insert into i18n_locale (locale_tag, alias_codes, fallback, direction, enabled, display_name, remark, sort,
                                  create_time, update_time)
-        values (#{localeTag}, #{aliasCodes}, #{fallback}, #{direction}, #{enabled}, #{displayName}, #{sort},
+        values (#{localeTag}, #{aliasCodes}, #{fallback}, #{direction}, #{enabled}, #{displayName}, #{remark}, #{sort},
                 #{createTime}, #{updateTime})
         on duplicate key update
             alias_codes = values(alias_codes),
@@ -17,6 +17,7 @@
             direction = values(direction),
             enabled = values(enabled),
             display_name = values(display_name),
+            remark = values(remark),
             sort = values(sort),
             update_time = values(update_time)
     </insert>

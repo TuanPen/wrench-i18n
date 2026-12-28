@@ -20,5 +20,7 @@ public class LocaleSaveRequestDTO {
     private String direction;
     private Boolean enabled;
     private String displayName;
+    /** 中文备注，说明这是什么语言 */
+    private String remark;
     private Integer sort;
 }

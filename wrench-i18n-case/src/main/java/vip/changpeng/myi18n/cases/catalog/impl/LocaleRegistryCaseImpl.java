@@ -33,6 +33,7 @@ public class LocaleRegistryCaseImpl implements ILocaleRegistryCase {
                 .direction(DirectionEnumVO.fromCode(request.getDirection()))
                 .enabled(request.getEnabled() == null || request.getEnabled())
                 .displayName(request.getDisplayName())
+                .remark(request.getRemark())
                 .sort(request.getSort())
                 .build();
         return toResponse(localeRegistryService.save(entity, operator));
@@ -46,6 +47,7 @@ public class LocaleRegistryCaseImpl implements ILocaleRegistryCase {
                 .direction(e.getDirection() == null ? null : e.getDirection().code())
                 .enabled(e.getEnabled())
                 .displayName(e.getDisplayName())
+                .remark(e.getRemark())
                 .sort(e.getSort())
                 .createTime(e.getCreateTime())
                 .updateTime(e.getUpdateTime())
