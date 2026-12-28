@@ -22,6 +22,8 @@ public class ReviewTaskEntity {
     private String status;
     private LocalDateTime dueDate;
     private String note;
+    /** 关联待审校的词条 ID，逗号分隔 */
+    private String keyIds;
     private String createdBy;
     private LocalDateTime createTime;
     private String updatedBy;

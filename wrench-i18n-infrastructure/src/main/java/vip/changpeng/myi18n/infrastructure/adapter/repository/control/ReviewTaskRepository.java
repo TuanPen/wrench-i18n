@@ -43,7 +43,7 @@ public class ReviewTaskRepository implements IReviewTaskRepository {
         return ReviewTaskPO.builder()
                 .id(e.getId()).title(e.getTitle()).namespace(e.getNamespace()).locale(e.getLocale())
                 .assignee(e.getAssignee()).status(e.getStatus()).dueDate(e.getDueDate()).note(e.getNote())
-                .createdBy(e.getCreatedBy()).createTime(e.getCreateTime())
+                .keyIds(e.getKeyIds()).createdBy(e.getCreatedBy()).createTime(e.getCreateTime())
                 .updatedBy(e.getUpdatedBy()).updateTime(e.getUpdateTime()).build();
     }
 
@@ -51,7 +51,7 @@ public class ReviewTaskRepository implements IReviewTaskRepository {
         return ReviewTaskEntity.builder()
                 .id(p.getId()).title(p.getTitle()).namespace(p.getNamespace()).locale(p.getLocale())
                 .assignee(p.getAssignee()).status(p.getStatus()).dueDate(p.getDueDate()).note(p.getNote())
-                .createdBy(p.getCreatedBy()).createTime(p.getCreateTime())
+                .keyIds(p.getKeyIds()).createdBy(p.getCreatedBy()).createTime(p.getCreateTime())
                 .updatedBy(p.getUpdatedBy()).updateTime(p.getUpdateTime()).build();
     }
 }

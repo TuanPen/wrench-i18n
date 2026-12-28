@@ -21,6 +21,7 @@ public class ReviewTaskPO {
     private String status;
     private LocalDateTime dueDate;
     private String note;
+    private String keyIds;
     private String createdBy;
     private LocalDateTime createTime;
     private String updatedBy;

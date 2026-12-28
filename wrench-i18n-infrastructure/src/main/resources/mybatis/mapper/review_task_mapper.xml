@@ -18,9 +18,9 @@
 
     <insert id="insert" parameterType="vip.changpeng.myi18n.infrastructure.dao.po.ReviewTaskPO"
             useGeneratedKeys="true" keyProperty="id">
-        insert into i18n_review_task (title, namespace, locale, assignee, status, due_date, note,
+        insert into i18n_review_task (title, namespace, locale, assignee, status, due_date, note, key_ids,
                                       created_by, create_time, updated_by, update_time)
-        values (#{title}, #{namespace}, #{locale}, #{assignee}, #{status}, #{dueDate}, #{note},
+        values (#{title}, #{namespace}, #{locale}, #{assignee}, #{status}, #{dueDate}, #{note}, #{keyIds},
                 #{createdBy}, #{createTime}, #{updatedBy}, #{updateTime})
     </insert>
 
@@ -33,6 +33,7 @@
             status = #{status},
             due_date = #{dueDate},
             note = #{note},
+            key_ids = #{keyIds},
             updated_by = #{updatedBy},
             update_time = #{updateTime}
         where id = #{id}

@@ -13,6 +13,7 @@ import vip.changpeng.myi18n.cases.collab.ICollabCase;
 import vip.changpeng.myi18n.domain.catalog.adapter.repository.IKeyRepository;
 import vip.changpeng.myi18n.domain.catalog.model.aggregate.KeyAggregate;
 import vip.changpeng.myi18n.domain.catalog.model.entity.TranslationEntity;
+import vip.changpeng.myi18n.domain.catalog.model.valobj.TranslationStatusEnumVO;
 import vip.changpeng.myi18n.domain.collab.adapter.port.IMachineTranslationPort;
 import vip.changpeng.myi18n.domain.collab.adapter.repository.IGlossaryRepository;
 import vip.changpeng.myi18n.domain.collab.adapter.repository.IReviewTaskRepository;
@@ -24,10 +25,14 @@ import vip.changpeng.myi18n.types.exception.AppException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class CollabCaseImpl implements ICollabCase {
@@ -169,20 +174,33 @@ public class CollabCaseImpl implements ICollabCase {
 
     @Override
     public ReviewTaskDTO createReviewTask(ReviewTaskSaveRequestDTO request, String operator) {
-        if (request == null || request.getTitle() == null || request.getTitle().isBlank()
-                || request.getAssignee() == null || request.getAssignee().isBlank()) {
-            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "title 与 assignee 必填");
+        if (request == null || request.getAssignee() == null || request.getAssignee().isBlank()) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "assignee 必填");
+        }
+        String namespace = request.getNamespace() == null ? "" : request.getNamespace().trim();
+        String locale = request.getLocale() == null ? "" : request.getLocale().trim();
+        if (namespace.isEmpty() || locale.isEmpty()) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "namespace 与 locale 必填");
+        }
+        List<Long> keyIds = normalizeKeyIds(request.getKeyIds());
+        if (keyIds.isEmpty()) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "请至少勾选一条待审校译文");
+        }
+        String title = request.getTitle() == null ? "" : request.getTitle().trim();
+        if (title.isEmpty()) {
+            title = namespace + " / " + locale + " 审校任务";
         }
         String op = operator == null || operator.isBlank() ? "admin" : operator.trim();
         LocalDateTime now = LocalDateTime.now();
         ReviewTaskEntity entity = ReviewTaskEntity.builder()
-                .title(request.getTitle().trim())
-                .namespace(request.getNamespace() == null ? "" : request.getNamespace().trim())
-                .locale(request.getLocale() == null ? "" : request.getLocale().trim())
+                .title(title)
+                .namespace(namespace)
+                .locale(locale)
                 .assignee(request.getAssignee().trim())
                 .status(PENDING)
                 .dueDate(request.getDueDate())
                 .note(request.getNote() == null ? "" : request.getNote())
+                .keyIds(keyIds.stream().map(String::valueOf).collect(Collectors.joining(",")))
                 .createdBy(op)
                 .createTime(now)
                 .updatedBy(op)
@@ -268,11 +286,72 @@ public class CollabCaseImpl implements ICollabCase {
     }
 
     private ReviewTaskDTO toTaskDTO(ReviewTaskEntity e) {
+        List<Long> keyIds = parseKeyIds(e.getKeyIds());
+        List<String> keyFullKeys = new ArrayList<>();
+        int reviewedCount = 0;
+        for (Long keyId : keyIds) {
+            Optional<KeyAggregate> keyOpt = keyRepository.findById(keyId);
+            if (keyOpt.isEmpty()) {
+                continue;
+            }
+            KeyAggregate key = keyOpt.get();
+            keyFullKeys.add(key.getFullKey());
+            if (isReviewed(key, e.getLocale())) {
+                reviewedCount++;
+            }
+        }
         return ReviewTaskDTO.builder()
                 .id(e.getId()).title(e.getTitle()).namespace(e.getNamespace()).locale(e.getLocale())
                 .assignee(e.getAssignee()).status(e.getStatus()).dueDate(e.getDueDate()).note(e.getNote())
+                .keyIds(keyIds).keyFullKeys(keyFullKeys)
+                .totalCount(keyIds.size()).reviewedCount(reviewedCount)
                 .createdBy(e.getCreatedBy()).createTime(e.getCreateTime())
                 .updatedBy(e.getUpdatedBy()).updateTime(e.getUpdateTime()).build();
+    }
+
+    private static boolean isReviewed(KeyAggregate key, String locale) {
+        if (key.getTranslations() == null) {
+            return false;
+        }
+        for (TranslationEntity t : key.getTranslations()) {
+            if (locale.equals(t.getLocale()) && (t.getChannel() == null || t.getChannel().isBlank())
+                    && (t.getTenant() == null || t.getTenant().isBlank())) {
+                return TranslationStatusEnumVO.REVIEWED.equals(t.getStatus());
+            }
+        }
+        return false;
+    }
+
+    private static List<Long> normalizeKeyIds(List<Long> keyIds) {
+        if (keyIds == null) {
+            return new ArrayList<>();
+        }
+        Set<Long> distinct = new LinkedHashSet<>();
+        for (Long id : keyIds) {
+            if (id != null) {
+                distinct.add(id);
+            }
+        }
+        return new ArrayList<>(distinct);
+    }
+
+    private static List<Long> parseKeyIds(String raw) {
+        List<Long> result = new ArrayList<>();
+        if (raw == null || raw.isBlank()) {
+            return result;
+        }
+        for (String part : raw.split(",")) {
+            String s = part.trim();
+            if (s.isEmpty()) {
+                continue;
+            }
+            try {
+                result.add(Long.parseLong(s));
+            } catch (NumberFormatException ignored) {
+                // 忽略脏数据
+            }
+        }
+        return result;
     }
 
     private static String trimToNull(String value) {
