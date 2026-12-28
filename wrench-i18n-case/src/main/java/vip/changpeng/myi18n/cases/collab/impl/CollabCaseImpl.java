@@ -231,6 +231,22 @@ public class CollabCaseImpl implements ICollabCase {
             throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED,
                     "只有 PENDING 状态任务可变更，当前：" + entity.getStatus());
         }
+        if (DONE.equals(target)) {
+            List<Long> keyIds = parseKeyIds(entity.getKeyIds());
+            if (!keyIds.isEmpty()) {
+                int reviewed = 0;
+                for (Long keyId : keyIds) {
+                    Optional<KeyAggregate> keyOpt = keyRepository.findById(keyId);
+                    if (keyOpt.isPresent() && isReviewed(keyOpt.get(), entity.getLocale())) {
+                        reviewed++;
+                    }
+                }
+                if (reviewed < keyIds.size()) {
+                    throw new AppException(ResponseCode.RELEASE_VALIDATION_FAILED,
+                            "还有 " + (keyIds.size() - reviewed) + " 条关联译文未审校，全部审校后才能完成任务");
+                }
+            }
+        }
         entity.setStatus(target);
         entity.setUpdatedBy(operator == null || operator.isBlank() ? "admin" : operator.trim());
         entity.setUpdateTime(LocalDateTime.now());
