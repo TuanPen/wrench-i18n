@@ -69,6 +69,8 @@ public class MachineTranslationGatewayService implements IMachineTranslationPort
     private String secretKey;
     @Value("${wrench.i18n.control.collab.mt.timeout-ms:3000}")
     private long timeoutMs;
+    @Value("${wrench.i18n.control.collab.mt.rate-limit-backoff-ms:1000}")
+    private long rateLimitBackoffMs = 1000L;
 
     @Override
     public List<String> translate(String sourceLocale, String targetLocale, List<String> texts) {
@@ -142,7 +144,27 @@ public class MachineTranslationGatewayService implements IMachineTranslationPort
         return singles;
     }
 
+    /** 百度标准版 QPS=1，触发 54003/54005 限流时退避重试（最多 2 次） */
     private List<String> requestBaidu(String from, String to, String q) {
+        int maxRetries = 2;
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return requestBaiduOnce(from, to, q);
+            } catch (BaiduRateLimitException e) {
+                if (attempt >= maxRetries) {
+                    throw new AppException(ResponseCode.SYSTEM_ERROR, e.getMessage());
+                }
+                try {
+                    Thread.sleep(Math.max(1, rateLimitBackoffMs));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AppException(ResponseCode.SYSTEM_ERROR, "机翻请求被中断");
+                }
+            }
+        }
+    }
+
+    private List<String> requestBaiduOnce(String from, String to, String q) {
         String salt = String.valueOf(ThreadLocalRandom.current().nextInt(100000, 1000000));
         String sign = md5Hex(trim(appId) + q + salt + trim(secretKey));
         String form = "q=" + urlEncode(q)
@@ -166,8 +188,12 @@ public class MachineTranslationGatewayService implements IMachineTranslationPort
             JsonNode root = objectMapper.readTree(response.body());
             String errorCode = root.path("error_code").asText("");
             if (!errorCode.isBlank()) {
-                throw new AppException(ResponseCode.SYSTEM_ERROR,
-                        "百度翻译调用失败：" + baiduErrorMessage(errorCode, root.path("error_msg").asText("")));
+                String message = "百度翻译调用失败："
+                        + baiduErrorMessage(errorCode, root.path("error_msg").asText(""));
+                if ("54003".equals(errorCode) || "54005".equals(errorCode)) {
+                    throw new BaiduRateLimitException(message);
+                }
+                throw new AppException(ResponseCode.SYSTEM_ERROR, message);
             }
             List<String> out = new ArrayList<>();
             JsonNode arr = root.path("trans_result");
@@ -180,8 +206,16 @@ public class MachineTranslationGatewayService implements IMachineTranslationPort
             return out;
         } catch (AppException e) {
             throw e;
+        } catch (BaiduRateLimitException e) {
+            throw e;
         } catch (Exception e) {
             throw new AppException(ResponseCode.SYSTEM_ERROR, "百度翻译调用失败：" + e.getMessage());
+        }
+    }
+
+    private static final class BaiduRateLimitException extends RuntimeException {
+        BaiduRateLimitException(String message) {
+            super(message);
         }
     }
 

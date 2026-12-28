@@ -179,6 +179,30 @@ class MachineTranslationGatewayServiceTest {
     }
 
     @Test
+    void baiduRetriesOnRateLimit() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        server.createContext("/baidu", exchange -> {
+            int n = calls.incrementAndGet();
+            exchange.getRequestBody().readAllBytes();
+            String json = n <= 2
+                    ? "{\"error_code\":\"54003\",\"error_msg\":\"Invalid Access Limit\"}"
+                    : "{\"trans_result\":[{\"src\":\"你好\",\"dst\":\"Hello\"}]}";
+            byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        set("provider", "baidu");
+        set("endpoint", baseUrl);
+        set("appId", APP_ID);
+        set("secretKey", SECRET);
+        set("rateLimitBackoffMs", 1L);
+
+        assertEquals(List.of("Hello"), service.translate("zh-CN", "en-US", List.of("你好")));
+        assertEquals(3, calls.get());
+    }
+
+    @Test
     void httpProviderStillWorks() throws Exception {
         server.createContext("/mock", exchange -> {
             byte[] bytes = "{\"translations\":[\"Hello\"]}".getBytes(StandardCharsets.UTF_8);
