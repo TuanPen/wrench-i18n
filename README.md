@@ -32,11 +32,12 @@ wrench-i18n/
 ├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存/分发 · inner/proxy 接口与任务
 ├── wrench-i18n-sidecar-app      # 数据面启动壳（只依赖 runtime）:18080
 ├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（hook-core + 过滤器 + 自动装配）
-├── docker-compose.yml           # 本地依赖（MySQL + MinIO）
 └── docs/                        # design.md · runbook.md · sql/
 ```
 
 依赖方向：`sidecar-app → runtime → protocol/core/types`；`gateway-hook → protocol`（+ JDK `HttpClient`），不依赖 `runtime`/`sidecar`；`runtime` 不依赖 MyBatis/MySQL/MinIO；控制面在控制台的 `wrench-i18n-console-i18n`，只依赖 `core/protocol/types`，不依赖 `runtime`。
+
+> 本仓库只交付可独立运行的接入组件与数据面，运行时不直接访问 MySQL / Redis / MinIO。本地依赖（MySQL、Redis、MinIO）统一由控制台仓库的 `docker-compose.yml` 提供，避免两份 compose 同时启动时占用相同端口。
 
 ## 快速开始
 
@@ -184,7 +185,7 @@ wrench:
 
 - [设计说明（B 方案 · DDD）](docs/design.md)
 - [数据库表结构说明（唯一维护源为控制台 Flyway 迁移）](docs/sql/schema.sql)
-- [本地依赖 compose（MySQL + MinIO）](docker-compose.yml)
+- 本地依赖 compose（MySQL + Redis + MinIO）：见控制台仓库 `wrench-i18n-console/docker-compose.yml`
 - [压测基线](docs/load-baseline.md)
 - [性能与压缩响应评估](docs/performance-evaluation.md)
 - [私服发布与私有依赖消费 / Testcontainers 集成测试](docs/private-maven-repo.md)
