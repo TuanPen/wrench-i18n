@@ -22,12 +22,7 @@
         <module>wrench-i18n-types</module>
         <module>wrench-i18n-protocol</module>
         <module>wrench-i18n-core</module>
-        <module>wrench-i18n-api</module>
         <module>wrench-i18n-runtime</module>
-        <module>wrench-i18n-domain</module>
-        <module>wrench-i18n-case</module>
-        <module>wrench-i18n-infrastructure</module>
-        <module>wrench-i18n-trigger</module>
         <module>wrench-i18n-sidecar-app</module>
         <module>wrench-i18n-gateway-hook</module>
     </modules>
@@ -75,31 +70,6 @@
             <dependency>
                 <groupId>vip.changpeng</groupId>
                 <artifactId>wrench-i18n-runtime</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>vip.changpeng</groupId>
-                <artifactId>wrench-i18n-domain</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>vip.changpeng</groupId>
-                <artifactId>wrench-i18n-api</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>vip.changpeng</groupId>
-                <artifactId>wrench-i18n-case</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>vip.changpeng</groupId>
-                <artifactId>wrench-i18n-infrastructure</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>vip.changpeng</groupId>
-                <artifactId>wrench-i18n-trigger</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

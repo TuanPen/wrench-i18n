@@ -53,17 +53,14 @@ wrench-i18n/
 ├── wrench-i18n-types            # Response<T>、ResponseCode、AppException
 ├── wrench-i18n-protocol         # 对外/数据面协议：I18nProtocolConstants、inner DTO、HttpCompressionSupport、I18nMarker
 ├── wrench-i18n-core             # 控制面/数据面共享内核：domain.shared.*、domain.policy.model.*、domain.release.model.valobj.*、MissingPolicyEnumVO
-├── wrench-i18n-api              # 管理端 DTO（仅控制面使用）
 ├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存与分发 · inner/proxy/http.common · job · SidecarProperties
-├── wrench-i18n-domain           # 控制面领域：catalog + policy + release（依赖 core，不依赖 runtime）
-├── wrench-i18n-case             # 控制面用例：cases.{catalog,policy,release}
-├── wrench-i18n-infrastructure   # 控制面适配：adapter/{port,repository} · dao(+po) · gateway · config（ControlProperties）
-├── wrench-i18n-trigger          # 控制面入口：http/{admin,distribution}
 ├── wrench-i18n-sidecar-app      # 数据面启动壳（只依赖 runtime）
+├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（只依赖 protocol）
 └── docs/                        # design.md · runbook.md · sql/schema.sql · dev-ops/docker-compose.yml
+（管理端 DTO、控制面领域/用例/基础设施/管理接口已迁入 wrench-i18n-console 的 wrench-i18n-console-i18n 模块）
 ```
 
-依赖规则：`sidecar-app → runtime → api/protocol/core/types`；控制面 `trigger → case → domain → core`，`infrastructure → domain/core`，控制面四模块不依赖 `runtime`；`runtime` 不依赖控制面、MyBatis、MySQL、MinIO；`domain` 不依赖基础设施/Web/ORM/JSON 库。`gateway-hook → protocol`（+ JDK HttpClient，网关依赖 optional），不依赖 `api`/`domain`/`case`/`runtime`/`sidecar`。控制面与数据面在**编译期分模块**：sidecar 类路径仅含 `runtime/types/api`（`api` 中的模拟 DTO 随阶段 2 迁出），控制面 Bean 不在其类路径中。
+依赖规则：`sidecar-app → runtime → protocol/core/types`；`gateway-hook → protocol`（+ JDK HttpClient，网关依赖 optional），不依赖 `runtime`/`sidecar`；`runtime` 不依赖控制面、MyBatis、MySQL、MinIO。控制面在控制台 `wrench-i18n-console-i18n`（依赖 `core/protocol/types`，不依赖 `runtime`），控制面 Bean 不在数据面类路径中；sidecar 类路径仅含 `runtime/protocol/core/types`。
 
 **关键包布局**
 
@@ -479,3 +476,18 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 - **依赖调整**：`domain`/`case`/`infrastructure`/`trigger` 的 `runtime` 依赖改为 `core`（`domain → types + core`，`case → api + domain + core`，`infrastructure → domain + core`，`trigger → api + case + core`）；`runtime` 显式依赖 `core`；控制台 `console-admin` 增加 `wrench-i18n-runtime` 的 **test scope** 依赖（仅 `ConsoleSidecarE2ETest` 内嵌启动 `SidecarTestApp` 使用），控制台根 pom 的 `dependencyManagement` 同步补充。
 - **实际迁移面**：共享类只有 21 个（不是原先预估的 30+ 模板/编解码类）；控制面快照编码在 `infrastructure.adapter.port.control.SnapshotCodecPort`，不引用运行时的 `CompiledSnapshotAggregate`/`CompiledShardVO`，故模板渲染与编译模型仍留在 runtime。
 - **验证**：组件 `mvn clean install` 全量通过（core 31 个测试 + 其余全部通过）；`dependency:tree` 确认 4 个控制面模块不再出现 `wrench-i18n-runtime`；控制台 `mvn test-compile`（含 E2E 测试源码）通过；`demo-gateway` 编译通过。
+
+
+---
+
+## 28. 组件拆分阶段 2：控制面迁入控制台 `wrench-i18n-console-i18n`（2026-12-29）
+
+- **新增 `wrench-i18n-console` 模块 `wrench-i18n-console-i18n`**（单模块 + 内部包分层，包名保持 `vip.changpeng.myi18n.{api.dto.admin,domain,cases,infrastructure,trigger}.*` 不变）：
+  - 原 `wrench-i18n-domain`（控制面领域）、`wrench-i18n-case`、`wrench-i18n-infrastructure`（含 18 个 `mybatis/mapper/*.xml`）、`wrench-i18n-trigger` 全部迁入；
+  - 原 `wrench-i18n-api` 的 42 个管理端 DTO 迁入（保留 `api.dto.admin` 包名）；`SimulateRequestDTO`/`SimulateResultDTO` 因数据面 `/inner/v1/simulate` 也要用，移入 `wrench-i18n-protocol` 的 `api.dto.inner` 并同步 5 处 import；`SimulateSampleDTO` 留在 `api.dto.admin`（仅控制面）；
+  - 控制面异常处理器 `I18nExceptionHandler` 复制一份到 `console-i18n` 的 `trigger.http.common`（保证管理接口 `Response.fail` 错误格式；数据面侧车仍用 runtime 中的同名类）；
+  - 4 个控制面单测随迁入 `console-i18n`。
+- **组件库精简为 6 个模块**：`types`、`protocol`、`core`、`runtime`、`sidecar-app`、`gateway-hook`；移除 `api`、`domain`、`case`、`infrastructure`、`trigger` 模块及根 pom 对应依赖管理；`runtime` 去掉 `api` 依赖（只依赖 `protocol/core/types`）。
+- **控制台装配**：父 pom 增加 `console-i18n` 模块与依赖管理（移除原控制面组件依赖，新增 `protocol`/`core` 管理）；`console-admin` 依赖改为 `console-i18n + types`（另保留 `runtime` test scope 供 `ConsoleSidecarE2ETest` 启动 `SidecarTestApp`）；启动类 `scanBasePackages`、`@MapperScan("vip.changpeng.myi18n.infrastructure.dao")`、`mybatis.mapperLocations` 因包路径不变无需改动。
+- **E2E 测试修正**：`ConsoleSidecarE2ETest` 创建审校任务补充 `keyIds`（适配审校任务关联词条与完成校验）；本地有百度机翻凭据时需以 `I18N_MT_PROVIDER=http I18N_MT_ENDPOINT=` 运行以匹配「未配置机翻」断言。
+- **验证**：组件 `mvn install` 6 模块通过（93 个单测：protocol 7 + core 31 + runtime 47 + hook 8）；控制台全量 `clean package` 通过；`console-i18n` 16 个单测通过；`ConsoleSidecarE2ETest` 全链路通过（控制台配置→发布→侧车同步→转换→回滚/应急/协作/常量导出）；控制台 fat jar 仅含 `console-* + core/protocol/types`，不再含 `runtime`；demo-gateway 编译通过；控制台已用新 jar 在 8080 启动验证分发接口返回 200。

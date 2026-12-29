@@ -26,10 +26,6 @@
             <groupId>vip.changpeng</groupId>
             <artifactId>wrench-i18n-core</artifactId>
         </dependency>
-        <dependency>
-            <groupId>vip.changpeng</groupId>
-            <artifactId>wrench-i18n-api</artifactId>
-        </dependency>
         <!-- 仅用于装配（@Service/@Component/@Scheduled）与属性绑定；不包含 Web 容器或 ORM -->
         <dependency>
             <groupId>org.springframework</groupId>

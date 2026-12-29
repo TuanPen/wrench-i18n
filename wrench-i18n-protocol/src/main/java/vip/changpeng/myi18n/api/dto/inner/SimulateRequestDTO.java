@@ -1,23 +1,21 @@
-package vip.changpeng.myi18n.domain.release.model.entity;
+package vip.changpeng.myi18n.api.dto.inner;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
-
-/** 转换模拟调试样例 */
+/** 转换模拟请求：字段与数据面转换入参一致，用于控制台调试 */
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class SimulateSampleEntity {
+public class SimulateRequestDTO {
 
-    private Long id;
-    private String name;
     private String route;
     private String contentType;
+    private Integer responseStatus;
+    /** 显式语言（优先级最高） */
     private String locale;
     private String acceptLanguage;
     private String userLocale;
@@ -25,6 +23,4 @@ public class SimulateSampleEntity {
     private String routeDefaultLocale;
     private Boolean optOut;
     private String body;
-    private String createdBy;
-    private LocalDateTime createTime;
 }

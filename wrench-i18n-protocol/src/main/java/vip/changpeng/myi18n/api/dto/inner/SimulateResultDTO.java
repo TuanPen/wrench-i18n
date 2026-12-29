@@ -1,4 +1,4 @@
-package vip.changpeng.myi18n.api.dto.admin;
+package vip.changpeng.myi18n.api.dto.inner;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;

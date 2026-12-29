@@ -17,8 +17,8 @@ import vip.changpeng.myi18n.api.dto.inner.LocaleResolveResultDTO;
 import vip.changpeng.myi18n.api.dto.inner.SidecarStatusDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformCommandDTO;
 import vip.changpeng.myi18n.api.dto.inner.TransformResultDTO;
-import vip.changpeng.myi18n.api.dto.admin.SimulateRequestDTO;
-import vip.changpeng.myi18n.api.dto.admin.SimulateResultDTO;
+import vip.changpeng.myi18n.api.dto.inner.SimulateRequestDTO;
+import vip.changpeng.myi18n.api.dto.inner.SimulateResultDTO;
 import vip.changpeng.myi18n.cases.runtime.ISnapshotCase;
 import vip.changpeng.myi18n.cases.runtime.ITransformCase;
 
