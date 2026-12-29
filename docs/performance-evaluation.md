@@ -1,6 +1,6 @@
-# AR-9 性能与压缩响应评估
+# 性能与压缩响应评估
 
-> 对应评审项 AR-9：压缩响应处理、网关压缩顺序指引、轻量 JSON 重写/本地 SDK 评估、吞吐与 P99 基线。
+> 覆盖压缩响应处理、网关压缩顺序指引、轻量 JSON 重写/本地 SDK 评估、吞吐与 P99 基线。
 
 ## 1. 压缩响应处理（已完成）
 
@@ -10,7 +10,7 @@
 |---|---|
 | 代理 `ProxyController` | 转发上游时剔除 `Accept-Encoding`，优先拿到未压缩响应；若上游仍返回 `gzip`/`x-gzip`/`deflate`，在 `max-response-bytes` 上限内解压后进入转换管线，转换成功返回 identity 字节并移除 `Content-Encoding`/`Content-Length` 旧值，重算 `Content-Length` |
 | SCG 薄钩子 `I18nGatewayHookFilter` | 响应为 `gzip`/`x-gzip`/`deflate` 时在 `max-body-bytes` 上限内有界解压后调用 `/inner/v1/transform`；成功改写后移除 `Content-Encoding` 并重算长度；失败/超限/解压异常回退为原始压缩字节与原始响应头 |
-| 公共工具 | `wrench-i18n-api` 的 `HttpCompressionSupport`：编码分类、gzip/deflate（含裸 deflate 回退）有界解压；解压后字节超过上限返回 `null`，调用方原样透传 |
+| 公共工具 | `wrench-i18n-protocol` 的 `HttpCompressionSupport`：编码分类、gzip/deflate（含裸 deflate 回退）有界解压；解压后字节超过上限返回 `null`，调用方原样透传 |
 | 不支持 | `br`、`zstd`、多编码组合（`gzip, br`）等直接透传，不尝试转换；`/inner/v1/transform` 核心协议仍只接受 identity 请求体，解压属于接入侧职责 |
 
 安全边界：解压上限复用 `body.max-bytes` / `proxy.max-response-bytes`，防止压缩炸弹放大；解压失败或超限不会返回错误响应，始终回退上游原始响应。

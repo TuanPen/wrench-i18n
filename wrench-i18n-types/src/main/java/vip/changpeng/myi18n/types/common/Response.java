@@ -9,7 +9,7 @@ import vip.changpeng.myi18n.types.enums.ResponseCode;
 import java.io.Serializable;
 
 /**
- * 管理端 / 内部接口的统一响应包装（技能规范：Trigger 层封装响应）。
+ * 管理端 / 内部接口的统一响应包装，由 Trigger 层负责构造。
  */
 @Data
 @Builder

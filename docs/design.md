@@ -1,7 +1,7 @@
 # wrench-i18n 设计说明（B 方案 · DDD 六边形架构）
 
-> 代码根：`D:\IdeaProjects\wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
-> 规范：`xfg-ddd-skills`（Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包）
+> 仓库根：`wrench-i18n`　包名：`vip.changpeng.myi18n`　artifactId 前缀：`wrench-i18n`
+> 架构约定：Trigger → API → Case → Domain ← Infrastructure；`domain/{ctx}/adapter/{port,repository}`；infrastructure 禁止 `persistent` 包
 > 状态：**M0–M3 已完成，可选 Spring Cloud Gateway 薄钩子已交付**（`mvn package` 通过，61 个单测；控制面/数据面/代理壳冒烟通过；SCG 钩子演示项目端到端通过）；另交付 `Dockerfile`、`docs/runbook.md` 运维手册；不包含旧项目兼容/迁移
 
 ---
@@ -10,7 +10,7 @@
 
 | # | 决策 | 说明 |
 |---|---|---|
-| D1 | **全新工程，不兼容旧项目** | 目录 `D:/IdeaProjects/wrench-i18n`，与 `D:/IdeaProjects/myi18n` 无代码与数据依赖；只使用 `$i18n{namespace.module.name}` 与 BCP 47 语言标签，不兼容旧标记/旧语言头/旧表 |
+| D1 | **全新工程，不兼容旧项目** | 独立仓库 `wrench-i18n`，与旧项目无代码与数据依赖；只使用 `$i18n{namespace.module.name}` 与 BCP 47 语言标签，不兼容旧标记/旧语言头/旧表 |
 | D2 | **包名 `vip.changpeng.myi18n`** | 所有模块统一；groupId `vip.changpeng`，artifactId `wrench-i18n[-module]` |
 | D3 | **接入形态 = 翻译代理壳** | 扳手网关**没有**响应后置扩展点，也**不能**缓冲响应 → B 方案的"网关薄钩子"放不进去。改为：网关零代码，只把需要国际化的路由目标指向数据面；数据面转发到原上游并在回程执行同一转换管线。标准 `POST /inner/v1/transform` 接口仍保留，将来网关支持钩子可无缝切回 |
 | D4 | **快照分发：本地目录 + 分发接口为默认，另支持开源对象存储（S3 兼容 / MinIO）** | 控制面 `distribution.type=local|s3`；数据面始终只访问 `distribution.base-url` 的 HTTP 分发接口（控制面从本地目录读文件，或从 S3 流式转发），数据面不持有对象存储凭据 |
@@ -56,7 +56,8 @@ wrench-i18n/
 ├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存与分发 · inner/proxy/http.common · job · SidecarProperties
 ├── wrench-i18n-sidecar-app      # 数据面启动壳（只依赖 runtime）
 ├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（只依赖 protocol）
-└── docs/                        # design.md · runbook.md · sql/schema.sql · dev-ops/docker-compose.yml
+├── docker-compose.yml           # 本地依赖（MySQL + MinIO）
+└── docs/                        # design.md · runbook.md · sql/schema.sql
 （管理端 DTO、控制面领域/用例/基础设施/管理接口已迁入 wrench-i18n-console 的 wrench-i18n-console-i18n 模块）
 ```
 
@@ -88,7 +89,7 @@ wrench-i18n/
 | `runtime` | `CompiledSnapshotAggregate`（只读）、`LocaleContextVO`、`RuleDecisionVO`、`TransformCommandEntity`、`TransformContextEntity`、`TransformResultVO`、`HeaderDeltaVO` | `ILocaleResolveService`、`ISnapshotManageService`、`ISnapshotCompileService`、`IRuleDecisionService`、`ITransformService`（6 段责任链：`AdmissionFilter` → `MarkerScanFilter` → `RenderFilter` → `MappingFilter` → `FormatFilter` → `RewriteFilter`）、`IFormatService`、标记方言策略（`I18nMarkerDialectStrategy`） |
 | 共享内核 | `LocaleTagVO`、`MessageTemplateVO`、`PlaceholderSignatureVO`、`PlaceholderKindEnumVO` | `LocaleTagVO.fallbackChain()`（精确→去地区→去文字）；`MessageTemplateVO` 解析/校验/线程安全渲染（ICU 子集：`{x}`、number/date/time、plural/select/selectordinal、`#`、转义 `\{`/`\}`/`\\`）；签名比对只看参数名+种类（复数类别因语言而异，不纳入比对） |
 
-**两条显式 ADR 例外**（其余严格遵循技能包结构，禁止 `persistent/`）：
+**两条显式 ADR 例外**（其余按上述分层约定，禁止 `persistent/`）：
 1. `SnapshotCacheRepository`（`infrastructure/adapter/repository`）：数据面本地磁盘快照缓存，自包含 JDK NIO（blobs / manifests / pointer.json），接口 `ISnapshotCacheRepository` 定义在 domain。
 2. `BodyCodecPort`（`infrastructure/adapter/port`）：请求体 JSON 扫描/字符串重写，纯本地编解码库实现，token 级保留数字/null/结构；接口 `IBodyCodecPort` 定义在 domain。
 
@@ -211,13 +212,13 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 10. 数据库
 
-迁移脚本唯一维护源在独立控制台项目 `wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`（`V1__baseline.sql` 为控制台基础表 + 国际化 13 张表 + 初始菜单/角色，`V2__phase1_improvements.sql` 起为增量），控制台启动时由 Flyway 自动迁移（已有库自动 baseline 后执行增量）；组件 `docs/sql/schema.sql` 仅保留指引。国际化为 `i18n_locale`、`i18n_namespace`、`i18n_key`、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`、`i18n_missing_key_stat`、`i18n_simulate_sample` 共 13 张表。Mapper XML 位于 `wrench-i18n-infrastructure/src/main/resources/mybatis/mapper/`。
+迁移脚本唯一维护源在独立控制台项目 `wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`（`V1__baseline.sql` 为控制台基础表 + 国际化 13 张表 + 初始菜单/角色，`V2__phase1_improvements.sql` 起为增量），控制台启动时由 Flyway 自动迁移（已有库自动 baseline 后执行增量）；组件 `docs/sql/schema.sql` 仅保留指引。国际化为 `i18n_locale`、`i18n_namespace`、`i18n_key`、`i18n_translation`（key × locale 独立行）、`i18n_rule`、`i18n_mapping_set`、`i18n_mapping_entry`、`i18n_release`、`i18n_release_shard`、`i18n_active_pointer`、`i18n_audit_log`、`i18n_missing_key_stat`、`i18n_simulate_sample` 共 13 张表。Mapper XML 位于 `wrench-i18n-console-i18n/src/main/resources/mybatis/mapper/`。
 
 ---
 
 ## 11. 与旧项目 myi18n 的关系
 
-- 原 `D:/IdeaProjects/myi18n` **不做任何修改**，也不做数据或标记兼容。
+- 原项目 `myi18n` **不做任何修改**，也不做数据或标记兼容。
 - 新组件只使用现代标记 `$i18n{namespace.module.name}`、BCP 47 语言标签（`zh-CN`、`en-US` 等）与独立表结构；旧系统的 `${module.label}`、`language: CN/US/GB`、`t_i18n_allocate` 不导入、不解析。
 - 旧项目的实现（`TranslationAspect`、`I18nUtils`、`MyRedisCacheImpl`、`TimerTask`）仅作为设计反例参考，不复用。
 
@@ -227,11 +228,11 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 | 里程碑 | 状态 | 内容 / 退出标准 |
 |---|---|---|
-| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`、启动壳、`docs/dev-ops/docker-compose.yml`（MySQL + MinIO）、`docs/sql/schema.sql` 初始表结构；控制面启动壳后于 §19 移除，表结构维护源后迁至控制台 Flyway（§21） |
+| **M0 骨架与契约** | ✅ 已完成 | 8 模块 Maven 工程（Java 17 / Boot 3.2.12）、`types`、`api` 协议常量、共享内核 `LocaleTagVO` + `MessageTemplateVO`、启动壳、根目录 `docker-compose.yml`（MySQL + MinIO）、`docs/sql/schema.sql` 初始表结构；控制面启动壳后于 §19 移除，表结构维护源后迁至控制台 Flyway（§21） |
 | **M1 控制面闭环** | ✅ 已完成 | 领域 catalog/policy/release 聚合、校验链与 6 个门禁、流式快照构建（分片 + 内容寻址）、MyBatis DAO/PO/XML 与仓储、管理 API（词条/译文/语言/命名空间/规则/映射/发布/回滚/指针/审计）、分发接口（local + s3/MinIO）。冒烟：建词条→发布 v1→分发 manifest/blob 校验通过→改译文发布 v2/v3→回滚→应急总闸→审计；S3 模式发布 v4 并成功从 MinIO 分发 |
 | **M2 数据面闭环** | ✅ 已完成 | runtime 模型与服务（语言协商/规则判定/标记方言/字段映射/格式/6 段过滤器）、快照同步与本地磁盘缓存、分片惰性加载与 LRU、`/inner/v1/transform`、`/inner/v1/locale/resolve`、`/inner/v1/status`、轮询任务。冒烟：en-US/zh-CN 复数渲染、枚举映射、日期格式化、无标记 miss、未命中/关闭/已翻/压缩 skip、在线发布新版本自动切、应急总闸、回滚旧版、离线缓存启动、无快照 degraded 透传 |
 | **M3 代理接入** | ✅ 已完成 | 代理路由配置与最长前缀匹配、`ProxyController` 转发 + 回程转换 + 流式/超限透传、错误码 404/413/502/504、控制面/数据面扫描隔离。冒烟：en-US/zh-CN 命中、POST 请求体与头过滤、超限/HTML/SSE/gzip/已翻/关闭透传、404/502/504、上游 500 透传 |
-| **可选：SCG 薄钩子** | ✅ 已完成 | `wrench-i18n-gateway-hook`（`HookProperties`/`HookSkipDecider`/`HookClient`/`SimpleCircuitBreaker`/`I18nGatewayHookFilter`/自动装配）+ 独立演示项目 `D:/IdeaProjects/wrench-i18n-scg-demo`。冒烟：网关命中翻译、query 覆盖、无标记/HTML/关闭透传、超限自动切流式透传、sidecar 停止时失败透传 |
+| **可选：SCG 薄钩子** | ✅ 已完成 | `wrench-i18n-gateway-hook`（`HookProperties`/`HookSkipDecider`/`HookClient`/`SimpleCircuitBreaker`/`I18nGatewayHookFilter`/自动装配）+ 独立演示仓库 `wrench-i18n-scg-demo`。冒烟：网关命中翻译、query 覆盖、无标记/HTML/关闭透传、超限自动切流式透传、sidecar 停止时失败透传 |
 | **运维交付** | ✅ 已完成 | 根目录 `Dockerfile`/`.dockerignore`、`docs/runbook.md`（配置、发布/回滚/应急、监控告警、故障处理、备份、安全清单）；旧项目兼容与迁移按需求取消 |
 
 ---
@@ -248,7 +249,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 14. 编码约定
 
-- 注释简单能看懂即可：只写约束、不变量、契约要点或"为什么"，不复述代码；中文短句；不写 AI 相关字样。
+- 注释只写约束、不变量、契约要点或"为什么"，不复述代码；使用简洁中文短句。
 - 提交按主题分批：骨架 / 类型与协议 / 共享内核 / 启动壳 / 文档 / 每个功能增量各为一个提交。
 - 模块内命名、包结构与依赖方向见第 3、4 节；禁止 `persistent` 包；ADR 例外只允许第 4 节两处。
 
@@ -367,7 +368,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 **验证结果**
 
 - 主工程 `mvn test`：61 个单测全部通过（gateway-hook 7 个：路由/准入/大小/标记判断、请求头映射与 Delta 解码、未命中、失败熔断、超时透传）。
-- 演示项目 `D:/IdeaProjects/wrench-i18n-scg-demo`（Spring Boot 3.2.12 + Spring Cloud 2023.0.3）：
+- 演示仓库 `wrench-i18n-scg-demo`（Spring Boot 3.2.12 + Spring Cloud 2023.0.3）：
   - `GET /api/order/detail`（`Accept-Language: en-US`）经网关返回 `Paid / 3 items / Dec 22, 2026 / Cancel order / View details`，响应头含 `Content-Language`、`X-I18n-Applied: 1`、`X-I18n-Status: hit`、`Vary`，`Content-Length` 重算为 244；
   - zh-CN 返回对应中文；query `locale=en-US` 覆盖 `Accept-Language: zh-CN`；
   - 无标记 JSON 返回 `miss` 原文；HTML 响应直接透传；`X-I18n: off` 不调用数据面；
@@ -380,7 +381,7 @@ Client ─▶ 网关（路由 /api/order/detail 目标 = 数据面）
 
 ## 19. 控制台拆分（2026-12-23）
 
-- 管理控制台（登录/用户/角色/菜单 + 国际化配置页面 + 发布回滚界面）独立为 `D:/IdeaProjects/wrench-i18n-console` 项目：4 个控制台后端模块 + 前端 `wrench-i18n-console-web` + 控制台 SQL 都在该项目内，依赖已发布到私服/本地仓库的 `wrench-i18n` 组件核心库（`wrench-i18n-{types,api,domain,case,infrastructure,trigger}`）。
+- 管理控制台（登录/用户/角色/菜单 + 国际化配置页面 + 发布回滚界面）独立为 `wrench-i18n-console` 仓库：4 个控制台后端模块 + 前端 `wrench-i18n-console-web` + 控制台 SQL 都在该项目内，依赖已发布到私服/本地仓库的 `wrench-i18n` 组件核心库（`wrench-i18n-{types,protocol,core}`；控制面实现后续于 §28 整体迁入控制台的 `wrench-i18n-console-i18n` 模块）。
 - 本仓库回归纯组件：核心库 + 数据面 `wrench-i18n-sidecar-app`（:18080）+ 薄钩子 `wrench-i18n-gateway-hook`；管理 API / 发布 / 分发实现留在核心库，由控制台进程装配启动。
 - 随后移除无界面控制面启动壳 `wrench-i18n-control-app`：其扫描范围与控制台启动类 `WrenchI18nConsoleApplication` 完全一致，保留即冗余；Dockerfile、README、design、runbook 与侧车默认 `distribution.base-url`（改为 `http://127.0.0.1:8080`）已同步。
 - 依赖规则：核心库、数据面、钩子均不依赖控制台；控制台单向依赖核心库；控制台与数据面各自可独立部署，控制面不再提供独立启动壳。

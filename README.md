@@ -4,7 +4,7 @@
 
 - 包名：`vip.changpeng.myi18n`
 - JDK 17 · Spring Boot 3.5.16 · Maven 多模块
-- 当前进度：**M0–M3 已完成**（组件 89 个单测 + 控制台 Testcontainers 端到端集成测试通过）；交付 `Dockerfile`、运维手册、Spring Cloud Gateway 薄钩子、CI/发布流水线与私服发布能力；不包含旧项目兼容/迁移
+- 当前进度：**M0–M3 已完成**（组件 93 个单测 + 控制台 Testcontainers 端到端集成测试通过）；交付 `Dockerfile`、运维手册、Spring Cloud Gateway 薄钩子、CI/发布流水线与私服发布能力；不包含旧项目兼容/迁移
 
 ## 设计决策
 
@@ -20,7 +20,7 @@
 
 ## 与管理控制台的关系
 
-管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于 `D:/IdeaProjects/wrench-i18n-console`；**国际化控制面已整体迁入控制台的 `wrench-i18n-console-i18n` 单模块**（管理端 DTO + 领域 + 用例 + DAO/Mapper/仓储/分发/机翻 + 管理/分发接口），由控制台进程装配启动。本仓库只保留可独立交付的最小接入组件：`types`、`protocol`、`core`、`runtime`、`sidecar-app`、`gateway-hook`；控制台只依赖 `types/protocol/core`，不再依赖 `runtime`（仅 E2E 测试以 test scope 引入 runtime 启动内嵌数据面）。
+管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于同级仓库 `wrench-i18n-console`；**国际化控制面已整体迁入控制台的 `wrench-i18n-console-i18n` 单模块**（管理端 DTO + 领域 + 用例 + DAO/Mapper/仓储/分发/机翻 + 管理/分发接口），由控制台进程装配启动。本仓库只保留可独立交付的最小接入组件：`types`、`protocol`、`core`、`runtime`、`sidecar-app`、`gateway-hook`；控制台只依赖 `types/protocol/core`，不再依赖 `runtime`（仅 E2E 测试以 test scope 引入 runtime 启动内嵌数据面）。
 
 ## 模块
 
@@ -32,7 +32,8 @@ wrench-i18n/
 ├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存/分发 · inner/proxy 接口与任务
 ├── wrench-i18n-sidecar-app      # 数据面启动壳（只依赖 runtime）:18080
 ├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（hook-core + 过滤器 + 自动装配）
-└── docs/                        # design.md · runbook.md · sql/ · dev-ops/
+├── docker-compose.yml           # 本地依赖（MySQL + MinIO）
+└── docs/                        # design.md · runbook.md · sql/
 ```
 
 依赖方向：`sidecar-app → runtime → protocol/core/types`；`gateway-hook → protocol`（+ JDK `HttpClient`），不依赖 `runtime`/`sidecar`；`runtime` 不依赖 MyBatis/MySQL/MinIO；控制面在控制台的 `wrench-i18n-console-i18n`，只依赖 `core/protocol/types`，不依赖 `runtime`。
@@ -40,14 +41,14 @@ wrench-i18n/
 ## 快速开始
 
 ```bash
-# 1) 编译并运行单测（当前 89 个）
+# 1) 编译并运行单测（当前 93 个）
 mvn test
 
 # 2) 打包数据面启动壳
 mvn -DskipTests package
 
 # 3) 启动控制面：使用独立控制台项目（默认 8080，提供管理 API、发布与分发接口）
-#    先按 D:/IdeaProjects/wrench-i18n-console/README.md 初始化数据库并执行 mvn -B -DskipTests package 后启动
+#    先按同级仓库 wrench-i18n-console/README.md 初始化数据库并执行 mvn -B -DskipTests package 后启动
 
 # 4) 启动数据面（默认 127.0.0.1:18080，首次启动即从控制面拉取快照；远程多实例改 server.address=0.0.0.0）
 java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar \
@@ -168,28 +169,32 @@ wrench:
 - 不改业务上游代码；与代理模式同一协议、同一份快照，只是调用位置从数据面转到网关插件。
 - 压缩顺序：钩子 order=-100 早于 `NettyWriteResponseFilter`，推荐由 Spring Boot `server.compression` 在钩子之后压缩；不要在钩子之前压缩响应；路由可加 `RemoveRequestHeader=Accept-Encoding` 减少一次解压（详见 `docs/performance-evaluation.md`）。
 
-演示项目（独立目录）：`D:/IdeaProjects/wrench-i18n-scg-demo`（Spring Boot 3.2.12 / Spring Cloud 2023.0.3，`demo-gateway:18082` + `demo-upstream:19090`），启动与验证步骤见项目内 `README.md`。
+演示项目（同级仓库）：`wrench-i18n-scg-demo`（Spring Boot 3.2.12 / Spring Cloud 2023.0.3，`demo-gateway:18082` + `demo-upstream:19090`），启动与验证步骤见项目内 `README.md`。
 
 ## 交付与运维
 
 - 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
-- 数据面包体：只含 `runtime/types/api` 与 Web/Actuator，不再包含控制面、MyBatis、MySQL、MinIO（fat jar 约 27MB，较拆分前 46MB 下降）；编排脚本：`scripts/e2e-smoke.sh`（主链路冒烟，14 项，含 gzip 响应）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
+- 数据面包体：只含 `runtime/protocol/core/types` 与 Web/Actuator，不再包含控制面、MyBatis、MySQL、MinIO（fat jar 约 27MB，较拆分前 46MB 下降）；编排脚本：`scripts/e2e-smoke.sh`（主链路冒烟，14 项，含 gzip 响应）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
 - 私服与集成测试：核心库发布到 Nexus/Artifactory 与凭据配置见 [`docs/private-maven-repo.md`](docs/private-maven-repo.md)；控制台 Testcontainers E2E（MySQL + Redis + 数据面同步/转换/热更新/回滚/应急/权限/多作用域/协作）位于控制台仓库 `ConsoleSidecarE2ETest`；
 - 使用侧工具：`wrench-i18n-protocol` 的 `I18nMarker` 构造 `$i18n{key; args}`；`GET /api/v1/admin/keys/constants?format=ts|java|json` 导出 key 常量；CI 校验脚本 `node scripts/key-check.mjs --src ./src,./web/src --keys i18n-keys.json`（导出词条：`GET /api/v1/admin/keys/export?format=json`）；支持环境变量/参数与自测 `node --test scripts/key-check.test.mjs`；
 - 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
-- Spring Cloud Gateway 薄钩子演示项目：`D:/IdeaProjects/wrench-i18n-scg-demo`。
+- Spring Cloud Gateway 薄钩子演示项目：`wrench-i18n-scg-demo`。
 
 ## 文档
 
 - [设计说明（B 方案 · DDD）](docs/design.md)
 - [数据库表结构说明（唯一维护源为控制台 Flyway 迁移）](docs/sql/schema.sql)
-- [本地依赖 compose（MySQL + MinIO）](docs/dev-ops/docker-compose.yml)
+- [本地依赖 compose（MySQL + MinIO）](docker-compose.yml)
 - [压测基线](docs/load-baseline.md)
-- [性能与压缩响应评估（AR-9）](docs/performance-evaluation.md)
+- [性能与压缩响应评估](docs/performance-evaluation.md)
 - [私服发布与私有依赖消费 / Testcontainers 集成测试](docs/private-maven-repo.md)
 - [运维手册（Runbook）](docs/runbook.md)
 
 ## 相关项目
 
-- 管理控制台（前后端/初始化脚本）：`D:/IdeaProjects/wrench-i18n-console`
-- Spring Cloud Gateway 薄钩子演示：`D:/IdeaProjects/wrench-i18n-scg-demo`
+- 管理控制台（前后端/初始化脚本）：`wrench-i18n-console`
+- Spring Cloud Gateway 薄钩子演示：`wrench-i18n-scg-demo`
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。

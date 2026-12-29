@@ -1,10 +1,10 @@
 # 发布到私服与私有依赖消费
 
-本仓库核心库（`wrench-i18n-types`、`api`、`runtime`、`domain`、`case`、`infrastructure`、`trigger`、`gateway-hook`）可发布到 Nexus/Artifactory 等 Maven 私服；控制台与业务服务通过私服依赖，无需本地 `mvn install` 组件仓库。
+本仓库核心库（`wrench-i18n-types`、`wrench-i18n-protocol`、`wrench-i18n-core`、`wrench-i18n-runtime`、`wrench-i18n-gateway-hook`）可发布到 Nexus/Artifactory 等 Maven 私服；控制台与业务服务通过私服依赖，无需本地 `mvn install` 组件仓库。
 
 ## 1. 发布内容
 
-- 发布：父 POM、7 个核心库（含 `wrench-i18n-runtime`）、`wrench-i18n-gateway-hook`；同时自动附加 `-sources.jar`（根 POM 配置 `maven-source-plugin`）。控制台显式依赖的 6 个库会传递拉取 `runtime`。
+- 发布：父 POM 与 5 个可发布构件（`types`、`protocol`、`core`、`runtime`、`gateway-hook`），同时自动附加 `-sources.jar`（根 POM 配置 `maven-source-plugin`）。控制台显式依赖 `types`/`protocol`/`core`，`runtime` 仅 test scope。
 - 不发布：`wrench-i18n-sidecar-app`（可执行 fat jar，已设置 `maven.deploy.skip=true`），通过镜像/构建包交付。
 
 ## 2. 私服凭据配置
@@ -70,7 +70,7 @@ mvn -B -Pprivate-repo \
 ```
 
 - 组件版本由控制台根 POM 的 `<wrench-i18n.version>` 控制（默认 `1.0.0-SNAPSHOT`），发布正式版后改为对应版本号即可；
-- 业务项目直接依赖 `wrench-i18n-{types,domain,api,case,infrastructure,trigger}` 或 `wrench-i18n-gateway-hook`（版本 `1.0.0` 等），仓库与凭据配置方式同上。
+- 控制台显式依赖 `wrench-i18n-types`/`wrench-i18n-protocol`/`wrench-i18n-core`（`wrench-i18n-runtime` 仅 test scope）；业务项目直接依赖所需组件或 `wrench-i18n-gateway-hook`（版本 `1.0.0` 等），仓库与凭据配置方式同上。
 
 ## 5. CI/CD 发布流水线
 
@@ -101,7 +101,7 @@ GitHub Secrets：
 运行方式（需要 Docker，未安装 Docker 时测试自动跳过）：
 
 ```bash
-cd D:/IdeaProjects/wrench-i18n-console
+cd ../wrench-i18n-console
 mvn -B -pl wrench-i18n-console-admin -am test -Dtest=ConsoleSidecarE2ETest \
   -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false
 ```
