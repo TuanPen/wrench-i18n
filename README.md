@@ -2,6 +2,22 @@
 
 `wrench-i18n` 是一套面向 Spring Cloud Gateway 与传统 Servlet 应用的国际化接入组件。配置、审校、发布和快照分发由独立控制台 [`wrench-i18n-console`](../wrench-i18n-console) 负责，数据面进程只拉取快照并完成运行时转换，不连接数据库、Redis 或对象存储。
 
+## 界面预览
+
+下图来自配套控制台与演示工程，数据对应初始化脚本中的 `order`、`order_error`、`home`、`home_error` 命名空间。
+
+![管理控制台 · 运行概览](docs/images/console-overview.png)
+
+| 词条与译文 | 转换模拟器 |
+|---|---|
+| ![词条与译文](docs/images/console-keys.png) | ![转换模拟器](docs/images/console-simulator.png) |
+| **发布与回滚** | **转换规则** |
+| ![发布与回滚](docs/images/console-releases.png) | ![转换规则](docs/images/console-rules.png) |
+| **命名空间** | **语言注册** |
+| ![命名空间](docs/images/console-namespaces.png) | ![语言注册](docs/images/console-locales.png) |
+
+![接口展示页 · 订单详情字段翻译效果](docs/images/demo-api.png)
+
 ## 模块
 
 | 模块 | 说明 |
