@@ -17,6 +17,18 @@
     <packaging>pom</packaging>
     <name>wrench-i18n</name>
     <description>Multi-language component for Wrench project (DDD / Hexagonal Architecture)</description>
+    <url>https://github.com/TuanPen/wrench-i18n</url>
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+        </license>
+    </licenses>
+    <scm>
+        <url>https://github.com/TuanPen/wrench-i18n</url>
+        <connection>scm:git:https://github.com/TuanPen/wrench-i18n.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/TuanPen/wrench-i18n.git</developerConnection>
+    </scm>
 
     <modules>
         <module>wrench-i18n-types</module>

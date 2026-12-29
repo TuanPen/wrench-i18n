@@ -1,6 +1,6 @@
 # wrench-i18n
 
-`wrench-i18n` 是一套面向 Spring Cloud Gateway 与传统 Servlet 应用的国际化接入组件。配置、审校、发布和快照分发由独立控制台 [`wrench-i18n-console`](../wrench-i18n-console) 负责，数据面进程只拉取快照并完成运行时转换，不连接数据库、Redis 或对象存储。
+`wrench-i18n` 是一套面向 Spring Cloud Gateway 与传统 Servlet 应用的国际化接入组件。配置、审校、发布和快照分发由独立控制台 [`wrench-i18n-console`](https://github.com/TuanPen/wrench-i18n-console) 负责，数据面进程只拉取快照并完成运行时转换，不连接数据库、Redis 或对象存储。
 
 ## 界面预览
 
@@ -76,7 +76,7 @@ docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidec
 
 ## 快速启动
 
-1. 启动控制台（见 [`wrench-i18n-console`](../wrench-i18n-console) 的 README），初始化数据库并完成一次发布。控制台默认提供 `default` 作用域的演示数据。
+1. 启动控制台（见 [`wrench-i18n-console`](https://github.com/TuanPen/wrench-i18n-console) 的 README），初始化数据库并完成一次发布。控制台默认提供 `default` 作用域的演示数据。
 2. 启动数据面，令牌需与控制台 `I18N_INTERNAL_TOKEN` 一致：
 
 ```bash
@@ -186,7 +186,7 @@ curl -s http://127.0.0.1:18080/inner/v1/status -H "X-Internal-Token: smoke-token
 - 使用有界缓冲，流式或超限响应直接透传；
 - 数据面超时、失败或熔断时直接返回上游原始响应，不改变状态码。
 
-完整示例见 [`wrench-i18n-scg-demo`](../wrench-i18n-scg-demo)。
+完整示例见 [`wrench-i18n-scg-demo`](https://github.com/TuanPen/wrench-i18n-scg-demo)。
 
 ## 多实例分发
 
@@ -198,8 +198,8 @@ curl -s http://127.0.0.1:18080/inner/v1/status -H "X-Internal-Token: smoke-token
 
 ## 相关仓库
 
-- [`wrench-i18n-console`](../wrench-i18n-console)：管理控制台、国际化控制面、Flyway 迁移与分发服务
-- [`wrench-i18n-scg-demo`](../wrench-i18n-scg-demo)：Spring Cloud Gateway 薄钩子与两个案例页面
+- [`wrench-i18n-console`](https://github.com/TuanPen/wrench-i18n-console)：管理控制台、国际化控制面、Flyway 迁移与分发服务
+- [`wrench-i18n-scg-demo`](https://github.com/TuanPen/wrench-i18n-scg-demo)：Spring Cloud Gateway 薄钩子与两个案例页面
 
 ## 许可证
 
