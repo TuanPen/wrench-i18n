@@ -12,19 +12,19 @@ public final class I18nProtocolConstants {
 
     public static final String PROTOCOL_VERSION = "v1";
 
-    // ===== 数据面端口 / 路径 =====
+    // 数据面端口与路径
     public static final int SIDECAR_DEFAULT_PORT = 18080;
     public static final int CONTROL_DEFAULT_PORT = 8080;
     public static final String TRANSFORM_PATH = "/inner/v1/transform";
     public static final String LOCALE_RESOLVE_PATH = "/inner/v1/locale/resolve";
     public static final String STATUS_PATH = "/inner/v1/status";
 
-    // ===== 分发接口路径 =====
+    // 分发接口路径
     public static final String DISTRIBUTION_POINTER_PATH = "/inner/v1/distribution/pointer";
     public static final String DISTRIBUTION_MANIFEST_PATH = "/inner/v1/distribution/manifests/{version}";
     public static final String DISTRIBUTION_BLOB_PATH = "/inner/v1/distribution/blobs/{sha256}";
 
-    // ===== 请求 / 响应头 =====
+    // 请求与响应头
     public static final String HEADER_PROTOCOL = "X-I18n-Protocol";
     public static final String HEADER_REQUEST_ID = "X-Request-Id";
     public static final String HEADER_ROUTE = "X-I18n-Route";
@@ -47,13 +47,13 @@ public final class I18nProtocolConstants {
     public static final String HEADER_DELTA = "X-I18n-Delta";
     public static final String HEADER_CHECKSUM = "X-Checksum";
 
-    // ===== verdict =====
+    // 判定结果
     public static final String VERDICT_HIT = "hit";
     public static final String VERDICT_MISS = "miss";
     public static final String VERDICT_SKIP = "skip";
     public static final String VERDICT_DEGRADED = "degraded";
 
-    // ===== 默认值 =====
+    // 默认值
     public static final int DEFAULT_MAX_BODY_BYTES = 262_144;
     public static final int DEFAULT_LOCAL_READ_TIMEOUT_MS = 30;
     public static final int DEFAULT_REMOTE_READ_TIMEOUT_MS = 50;

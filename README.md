@@ -1,144 +1,146 @@
 # wrench-i18n
 
-扳手项目（Wrench）可复用的多语言组件：**控制面在线热配置 + 数据面运行时转换（代理接入或标准 transform 接口）**，DDD 六边形架构。
-
-- 包名：`vip.changpeng.myi18n`
-- JDK 17 · Spring Boot 3.5.16 · Maven 多模块
-- 当前进度：**M0–M3 已完成**（组件 93 个单测 + 控制台 Testcontainers 端到端集成测试通过）；交付 `Dockerfile`、运维手册、Spring Cloud Gateway 薄钩子、CI/发布流水线与私服发布能力；不包含旧项目兼容/迁移
-
-## 设计决策
-
-| 项 | 结论 |
-|---|---|
-| 接入方式 | 网关没有后置扩展点也不能缓冲响应 → **翻译代理壳**：网关只把需要国际化的路由目标指向数据面，数据面转发原上游并在回程转换；标准 `POST /inner/v1/transform` 保留 |
-| 词典存储/分发 | 控制面 MySQL 存草稿/规则；快照产物按 `sha256` 内容寻址写**本地目录**（默认）或 **S3 兼容对象存储（MinIO）**；数据面经分发接口 HTTP 拉取。**不使用配置中心**，v1 不使用 Redis |
-| 大词库 | 按 `(namespace, locale, bucket)` 分片、只传变化分片、侧车本地盘缓存 + 内存 LRU + 惰性编译 |
-| 失败策略 | 翻译侧任何异常一律原样透传；生产不泄露原始标记；应急总闸开启后统一按默认语言（`en-US`）渲染并秒级生效 |
-| 旧项目 | 全新设计，不兼容旧 myi18n 的标记、旧语言头与旧表；统一使用 `$i18n{namespace.module.name}` 与 BCP 47 语言标签 |
-
-完整设计见 [`docs/design.md`](docs/design.md)，表结构由独立控制台项目的 Flyway 迁移脚本统一维护（`wrench-i18n-console/wrench-i18n-console-admin/src/main/resources/db/migration`），本仓库 `docs/sql/schema.sql` 仅保留指引。
-
-## 与管理控制台的关系
-
-管理控制台（配置页面 + 登录/用户/角色/菜单 + 发布回滚操作界面）是独立项目，位于同级仓库 `wrench-i18n-console`；**国际化控制面已整体迁入控制台的 `wrench-i18n-console-i18n` 单模块**（管理端 DTO + 领域 + 用例 + DAO/Mapper/仓储/分发/机翻 + 管理/分发接口），由控制台进程装配启动。本仓库只保留可独立交付的最小接入组件：`types`、`protocol`、`core`、`runtime`、`sidecar-app`、`gateway-hook`；控制台只依赖 `types/protocol/core`，不再依赖 `runtime`（仅 E2E 测试以 test scope 引入 runtime 启动内嵌数据面）。
+`wrench-i18n` 是一套面向 Spring Cloud Gateway 与传统 Servlet 应用的国际化接入组件。配置、审校、发布和快照分发由独立控制台 [`wrench-i18n-console`](../wrench-i18n-console) 负责，数据面进程只拉取快照并完成运行时转换，不连接数据库、Redis 或对象存储。
 
 ## 模块
 
+| 模块 | 说明 |
+|---|---|
+| `wrench-i18n-types` | 通用响应 `Response`、响应码 `ResponseCode` 与异常 `AppException` |
+| `wrench-i18n-protocol` | 数据面协议常量、内部 DTO、标记构造器 `I18nMarker`、压缩工具 `HttpCompressionSupport` |
+| `wrench-i18n-core` | 共享内核：语言标签、ICU 模板解析与渲染、占位符签名、复数和分片规则、规则与快照模型 |
+| `wrench-i18n-runtime` | 数据面运行时：快照同步与缓存、转换管线、规则判定、语言协商、内部接口、代理与定时任务 |
+| `wrench-i18n-sidecar-app` | 数据面可执行启动模块，默认监听 `18080` |
+| `wrench-i18n-gateway-hook` | Spring Cloud Gateway 薄钩子，负责在网关响应写出前调用数据面并回写结果 |
+
+依赖关系：`sidecar-app → runtime → core / protocol / types`；`gateway-hook → protocol`（`spring-cloud-starter-gateway` 由宿主网关提供）。控制台只依赖 `types / protocol / core`，`runtime` 仅在控制台 E2E 测试中以 test scope 引入。
+
+## 工作方式
+
+```text
+Client ──▶ 业务网关（gateway-hook 或代理模式）
+              │  转发请求并获取上游响应
+              ▼
+         数据面 sidecar :18080
+              │  POST /inner/v1/transform
+              │  按快照执行：语言协商 → 规则判定 → 准入 → 标记扫描
+              │  → 译文渲染 / 字段映射 / 格式化 → 响应头改写
+              ▼
+         返回新 body 与 X-I18n-Delta，由接入侧回写给客户端
 ```
-wrench-i18n/
-├── wrench-i18n-types            # 统一响应、响应码、业务异常
-├── wrench-i18n-protocol         # 对外/数据面协议：协议常量 · 内部 DTO · 压缩工具 · 标记构造器（无控制面依赖）
-├── wrench-i18n-core             # 控制面/数据面共享内核：快照清单·规则/映射模型·语言标签与模板值对象（无 Web/ORM）
-├── wrench-i18n-runtime          # 数据面运行时：domain.runtime · cases.runtime · 快照缓存/分发 · inner/proxy 接口与任务
-├── wrench-i18n-sidecar-app      # 数据面启动壳（只依赖 runtime）:18080
-├── wrench-i18n-gateway-hook     # 可选：Spring Cloud Gateway 薄钩子（hook-core + 过滤器 + 自动装配）
-└── docs/                        # design.md · runbook.md · sql/
-```
 
-依赖方向：`sidecar-app → runtime → protocol/core/types`；`gateway-hook → protocol`（+ JDK `HttpClient`），不依赖 `runtime`/`sidecar`；`runtime` 不依赖 MyBatis/MySQL/MinIO；控制面在控制台的 `wrench-i18n-console-i18n`，只依赖 `core/protocol/types`，不依赖 `runtime`。
+控制面把发布产物写入本地目录或 S3（MinIO）兼容存储，数据面通过控制台的 `/inner/v1/distribution/**` 接口拉取 pointer、manifest 与分片。数据面默认每 10 秒（带 0–3 秒随机抖动）轮询一次指针，发现新版本后更新本地缓存。
 
-> 本仓库只交付可独立运行的接入组件与数据面，运行时不直接访问 MySQL / Redis / MinIO。本地依赖（MySQL、Redis、MinIO）统一由控制台仓库的 `docker-compose.yml` 提供，避免两份 compose 同时启动时占用相同端口。
+运行时支持：
 
-## 快速开始
+- `$i18n{namespace.module.name}` 与带参数的 `$i18n{key; name=value}` 标记，`$$i18n{` 转义为字面量；
+- `PLAIN` 纯文本与 `ICU` 模板（文本、数字、日期时间、复数、序数、枚举选择与嵌套）；
+- 规则匹配后的命名空间翻译、字段映射（状态枚举等精确映射）和字段格式化；
+- 语言协商：显式参数 > 用户偏好 > cookie > `Accept-Language` > 路由默认语言 > 全局默认语言；
+- 无快照降级：清洗原始标记为可读 key，避免 `$i18n{...}` 暴露给前端；应急总闸开启时统一按应急语言渲染。
+
+## 构建与测试
+
+环境要求：JDK 17、Maven 3.9+。
 
 ```bash
-# 1) 编译并运行单测（当前 93 个）
-mvn test
+mvn -B clean verify
+```
 
-# 2) 打包数据面启动壳
-mvn -DskipTests package
+打包数据面：
 
-# 3) 启动控制面：使用独立控制台项目（默认 8080，提供管理 API、发布与分发接口）
-#    先按同级仓库 wrench-i18n-console/README.md 初始化数据库并执行 mvn -B -DskipTests package 后启动
+```bash
+mvn -B -DskipTests package
+java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar
+```
 
-# 4) 启动数据面（默认 127.0.0.1:18080，首次启动即从控制面拉取快照；远程多实例改 server.address=0.0.0.0）
+构建镜像：
+
+```bash
+docker build --build-arg APP_MODULE=wrench-i18n-sidecar-app -t wrench-i18n-sidecar:1.0.0 .
+```
+
+## 快速启动
+
+1. 启动控制台（见 [`wrench-i18n-console`](../wrench-i18n-console) 的 README），初始化数据库并完成一次发布。控制台默认提供 `default` 作用域的演示数据。
+2. 启动数据面，令牌需与控制台 `I18N_INTERNAL_TOKEN` 一致：
+
+```bash
+export I18N_INTERNAL_TOKEN=smoke-token
 java -jar wrench-i18n-sidecar-app/target/wrench-i18n-sidecar-app-1.0.0-SNAPSHOT.jar \
-  --wrench.i18n.sidecar.internal-token=smoke-token \
+  --wrench.i18n.sidecar.instance-id=local \
   --wrench.i18n.sidecar.distribution.base-url=http://127.0.0.1:8080
-
-# 5) 查看数据面状态（ready/version/应急总闸/已加载分片）
-curl -s http://127.0.0.1:18080/inner/v1/status
 ```
 
-**数据面行为要点**
+3. 查询数据面状态：
 
-- 快照按指针同步：启动先读本地缓存（`data-dir/{pointer.json,manifests,blobs}`），可离线启动；轮询周期 10s + 随机抖动，只补拉本地缺失的 blob，校验 sha256 后整本原子替换。
-- 分片按 `(namespace, locale, bucket)` 惰性加载并受 `index.memory-budget-mb` LRU 限制；可配置 `index.preload-namespaces` / `index.preload-locales` 在启动/刷新时预热匹配分片（空列表表示不限制对应维度，两者都空不预热）；升级/回滚/应急总闸在下一次轮询自动生效，无需重启。
-- 应急总闸开启时不再透传原文：忽略请求语言与规则门禁，统一按 `transform.emergency-locale`（默认 `en-US`）渲染标记与字段映射/格式化，缺词降级为可读 key，不返回 `$i18n{...}` 原始标记。
-- 转换失败一律原样透传；无快照时返回 `degraded` 并把有效 `$i18n{key}` 清洗为可读 key（不返回原始标记），不可翻译/已带 `X-I18n-Applied`/请求 `X-I18n: off`/超限/非 JSON 返回 `skip`，无标记且无字段规则返回 `miss`；命中返回 `hit` + 新 body + 头改写说明。
-- 缺失词条统计：渲染缺词时按 `namespace|key|locale` 在内存累计，`missing-report.interval-ms`（默认 15s）批量上报 `POST /inner/v1/distribution/missing-keys`，控制台落 `i18n_missing_key_stat` 并在「缺失词条」页展示。
-- 转换模拟器：数据面新增 `POST /inner/v1/simulate`（复用同一转换管线，额外返回命中规则、渲染/缺失词条、映射/格式化命中数与最终 body）；控制台 `/api/v1/admin/simulate` 代理调用数据面并保存调试样例到 `i18n_simulate_sample`，配置 `wrench.i18n.control.simulate.sidecar-url`（默认 `http://127.0.0.1:18080`）与 `timeout-ms`（默认 3000）。
-- 多作用域（品牌/租户）：控制面 `/api/v1/admin/scopes` 维护作用域，发布/回滚/审批/应急按 `scope` 隔离；数据面通过 `wrench.i18n.sidecar.release-scope`（`I18N_RELEASE_SCOPE`，默认 `default`）绑定作用域。
-- 翻译协作：`/api/v1/admin/collab/**` 提供术语库、翻译记忆、机翻（`wrench.i18n.control.collab.mt.endpoint`）与审校任务；优选术语由发布门禁强制生效。
-- 可观测：数据面暴露 `/actuator/health`、`/actuator/metrics`、`/actuator/prometheus`，含 `wrench_i18n_transform_total{verdict}`、`wrench_i18n_transform_duration`、`wrench_i18n_transform_missing_total`、`wrench_i18n_snapshot_ready/version/emergency/loaded_shards`、`wrench_i18n_snapshot_refresh_total{result}`。
-
-## M3 代理接入
-
-网关只把需要国际化的路由目标指向数据面（不改写路径）；数据面按 `proxy.routes` 最长前缀匹配转发回原上游，并在回程翻译：
-
-```yaml
-wrench:
-  i18n:
-    sidecar:
-      proxy:
-        enabled: true
-        connect-timeout-ms: 1000
-        read-timeout-ms: 5000
-        max-request-bytes: 1048576
-        routes:
-          - id: order
-            match-prefix: /api/order/
-            upstream: http://order-service:8080
-            default-locale: zh-CN
+```bash
+curl -s http://127.0.0.1:18080/inner/v1/status -H "X-Internal-Token: smoke-token"
 ```
 
-- 请求：方法/路径/query/body 原样转发，剔除 hop-by-hop、`X-I18n-*`、`X-Internal-Token` 与 `Accept-Encoding`；重算 `X-Forwarded-For/Proto`；body 超 `max-request-bytes` 返回 `413`。
-- 响应：JSON/`+json`/text、`identity` 或 `gzip`/`deflate` 编码（超出上限则回退透传）、未带 `X-I18n-Applied`、未 `X-I18n: off` 且不超过 `body.max-bytes` 时缓冲（必要时有界解压）调用转换，改写后移除 `Content-Encoding` 并重算长度；命中写新 body + `Content-Language`/`X-I18n-Applied`/`X-I18n-Status`、合并 `Vary`、删 `ETag/Content-MD5` 并重算 `Content-Length`；未命中返回原文与原响应头；超限、压缩、非文本、SSE 或流式响应直接透传。
-- 错误：未命中路由 `404`、请求体过大 `413`、上游不可达 `502`、上游超时 `504`；上游 4xx/5xx 与响应体原样透传。
-- 数据面异常不会返回给用户：转换失败沿用上游原文，只有代理本身不可用才由网关/调用方感知。
+数据面默认只监听 `127.0.0.1`。远程部署时把 `server.address` 改为 `0.0.0.0`，同时配置 `internal-token` 并限制网络访问；`prod` / `production` profile 下未配置令牌会直接拒绝启动。
 
-## M1 控制面 API（`/api/v1/admin`，统一返回 `Response<T>`）
+## 数据面配置
 
-> 接口实现位于核心库；运行态由独立控制台项目装配并提供服务（默认 8080，`/api/v1/admin/**` 需控制台登录令牌）。
+配置文件位于 `wrench-i18n-sidecar-app/src/main/resources/application.yml`，前缀 `wrench.i18n.sidecar`：
 
-| 方法 | 路径 | 说明 |
+| 配置项 | 默认值 | 说明 |
 |---|---|---|
-| GET/PUT | `/namespaces` | 命名空间列表/保存 |
-| GET/PUT | `/locales` | 语言注册列表/保存（校验别名互斥、回退存在且无环） |
-| GET/POST | `/keys`、`/keys/{id}` | 词条列表/详情/新建更新（校验格式、ICU 语法、占位符签名一致、长度） |
-| PUT | `/keys/{id}/translations/{locale}` | 单条译文保存（值/格式未变保留原审校状态） |
-| POST | `/keys/{id}/translations/{locale}/review`、`/keys/{id}/deprecate` | 审校 / 废弃 |
-| GET/PUT | `/rules` | 规则集读取 / 整表保存（顺序即优先级，遮蔽冲突拦截） |
-| GET/PUT/DELETE | `/mapping-sets` | 映射集（精确值，重复冲突拦截） |
-| POST | `/releases/validate`、`/releases/publish`、`/releases/{version}/rollback?reason=...` | 校验 / 发布（审批开启时需 `approvalId`）/ 回滚（记录原因） |
-| GET | `/releases`、`/releases/{version}`、`/releases/diff?from=&to=`、`/releases/draft-diff?from=`、`/pointer`、`/pointer/status`、`/audits` | 版本、版本差异、草稿与生效版本差异、指针（`/pointer/status` 任意登录用户可读应急状态）、审计查询 |
-| GET/POST | `/releases/approvals`、`/releases/approvals/{id}/approve\|reject\|cancel` | 发布审批与定时发布（提交 `publishAt` 可选；审批需 `i18n:release:approve`，审批人不能与申请人相同） |
-| GET/POST | `/keys/export?format=csv\|json`、`/keys/import` | 词条导出/导入（CSV/JSON，multipart，`overwrite` 控制覆盖） |
-| POST | `/keys/batch/review`、`/keys/batch/deprecate`、`/keys/batch/copy-translations` | 批量审校、批量废弃、按语言复制译文 |
-| GET | `/missing-keys` | 线上缺失词条统计（按次数倒序） |
-| POST/GET/DELETE | `/simulate`、`/simulate/samples` | 转换模拟器（返回最终 body 与命中规则/词条/映射/格式化诊断）与调试样例管理 |
-| POST | `/pointer/emergency-disable?reason=...&until=...`、`/pointer/emergency-enable` | 应急总闸（开启必须填写原因，可选 `until` 到期自动恢复，均写入审计） |
+| `server.port` | `18080` | 数据面端口 |
+| `server.address` | `127.0.0.1` | 监听地址，远程部署改为 `0.0.0.0` |
+| `instance-id` | `${HOSTNAME:local}:18080` | 实例标识 |
+| `data-dir` | `./data/i18n` | 快照缓存目录 |
+| `internal-token` | `${I18N_INTERNAL_TOKEN:}` | 内部接口令牌，空表示不鉴权 |
+| `release-scope` | `${I18N_RELEASE_SCOPE:default}` | 绑定的发布作用域 |
+| `distribution.base-url` | `http://127.0.0.1:8080` | 控制台地址 |
+| `distribution.connect-timeout-ms` / `read-timeout-ms` | `200` / `3000` | 拉取快照超时 |
+| `distribution.max-concurrency` | `4` | 拉取并发上限 |
+| `poll.enabled` / `interval-ms` / `jitter-ms` | `true` / `10000` / `3000` | 指针轮询 |
+| `body.max-bytes` | `262144` | 可转换响应体上限 |
+| `body.marker-prefixes` | `["$i18n{"]` | 标记前缀 |
+| `index.memory-budget-mb` | `512` | 索引内存预算 |
+| `index.retention-versions` | `5` | 本地保留的版本数 |
+| `transform.default-locale` | `zh-CN` | 全局默认语言 |
+| `transform.emergency-locale` | `en-US` | 应急总闸语言 |
+| `transform.job-timeout-ms` | `30` | 单次转换超时 |
+| `transform.worker-threads` | `0` | 转换线程数，`0` 表示 CPU × 2 |
+| `missing-report.enabled` / `interval-ms` | `true` / `15000` | 缺失词条批量上报 |
+| `proxy.enabled` | `true` | 是否启用 `/**` 翻译代理 |
+| `proxy.connect-timeout-ms` / `read-timeout-ms` | `1000` / `5000` | 代理上游超时 |
+| `proxy.max-request-bytes` | `1048576` | 代理请求体上限 |
+| `proxy.routes` | `[]` | 代理路由，每项包含 `id`、`match-prefix`、`upstream`、`default-locale` |
 
-权限与审计：管理接口按 `i18n:*` 权限串鉴权（控制台 `@ss.hasPermi` + 角色菜单）；控制台初始化脚本预置「国际化管理员/国际化编辑/国际化译员」三个角色，译员仅可维护与审校译文，编辑不能操作应急总闸；词条、译文、命名空间、语言、规则、映射、导入导出、发布/回滚/应急的全部写操作都会写入审计日志（操作人来自 `X-Operator`，控制台自动补登录用户名）。控制台默认开启 `require-reviewed=true`，存在未审校译文时发布会校验失败。
+## 接口与协议
 
-操作人通过请求头 `X-Operator` 传入（默认 `admin`）。数据面分发接口：`GET /inner/v1/distribution/{pointer|manifests/{version}|blobs/{sha256}}`（`X-Internal-Token`，与 `I18N_INTERNAL_TOKEN` 对应）。
+数据面（配置了 `internal-token` 时需携带 `X-Internal-Token`）：
 
-**内部接口令牌**：配置 `wrench.i18n.sidecar.internal-token`（环境变量 `I18N_INTERNAL_TOKEN`）后，数据面的 `/inner/v1/{transform,simulate,status,locale/resolve}` 必须携带相同 `X-Internal-Token`，缺失或不一致返回 `401`。网关薄钩子通过 `wrench.i18n.hook.internal-token` 携带，控制台模拟器通过 `wrench.i18n.control.simulate.internal-token`（默认复用控制面 `I18N_INTERNAL_TOKEN`）携带。未配置令牌时仅建议回环/本地开发；生产 profile 数据面与控制台均会拒绝启动。
-
-**分发存储切换**：默认 `wrench.i18n.control.distribution.type=local`（写 `local-dir` 目录）；设为 `s3` 时使用 MinIO / S3 兼容存储（`distribution.s3.*`，环境变量 `MINIO_ENDPOINT/MINIO_ACCESS_KEY/MINIO_SECRET_KEY/MINIO_BUCKET/MINIO_REGION`），分发接口从对象存储读取并转发，数据面无需感知。
-
-## 数据面端口与路径
-
-| 路径 | 用途 |
+| 路径 | 说明 |
 |---|---|
-| `/inner/v1/transform` | 标准转换接口（原始 body + `X-I18n-*` 元数据头；响应 `X-I18n-Changed/Verdict/Version/Delta`；需 `X-Internal-Token`，未配置令牌时除外） |
-| `/inner/v1/locale/resolve` | 语言协商（可选，入口提前判定） |
-| `/inner/v1/status` | 版本、应急标志、缓存状态 |
-| `/api/**`（按 `proxy.routes` 配置） | 代理入口：转发上游 → 回程转换 → 返回 |
+| `POST /inner/v1/transform` | 原始响应字节在 body，元数据放在 `X-I18n-*` 请求头；返回改写后的 body 与 `X-I18n-Delta` |
+| `POST /inner/v1/simulate` | 转换模拟，返回判定结果、命中规则、缺失词条、映射与格式化命中数等 |
+| `GET/POST /inner/v1/locale/resolve` | 语言协商，支持 `locale`、`lang`、`X-I18n-Locale` 等参数 |
+| `GET /inner/v1/status` | 当前快照版本、词条数、语言数等状态 |
+| `/**` | 启用代理时按 `proxy.routes` 前缀转发到上游，回程走同一转换管线 |
+| `/actuator/**` | `health`、`info`、`metrics`、`prometheus` |
 
-## Spring Cloud Gateway 薄钩子（可选）
+控制台提供给数据面拉取的接口（位于控制台进程）：
 
-网关具备响应后置扩展点时，可以不再走代理路由，改为在网关响应出口加一个薄过滤器，调用已有 `/inner/v1/transform`：
+| 路径 | 说明 |
+|---|---|
+| `GET /inner/v1/distribution/pointer` | 当前生效版本指针 |
+| `GET /inner/v1/distribution/manifests/{version}` | 版本清单 |
+| `GET /inner/v1/distribution/blobs/{sha256}` | 内容寻址分片 |
+| `POST /inner/v1/distribution/missing-keys` | 数据面批量上报缺失词条 |
+
+转换响应头约定：
+
+- 命中改写时设置 `Content-Language`、`X-I18n-Applied`（生效版本）、`X-I18n-Status`（`hit` / `miss` / `skip` / `degraded`），添加 `Vary: Accept-Language, X-Locale`，并移除 `ETag`、`Content-MD5`；
+- 请求头 `X-I18n: off`（或 `false`、`0`）可让接入侧跳过转换；
+- 响应已带 `X-I18n-Applied` 时不会再次转换，避免代理与钩子重复处理。
+
+## Spring Cloud Gateway 钩子
+
+在网关工程引入：
 
 ```xml
 <dependency>
@@ -148,53 +150,42 @@ wrench:
 </dependency>
 ```
 
-```yaml
-wrench:
-  i18n:
-    hook:
-      enabled: true
-      sidecar-url: http://127.0.0.1:18080
-      connect-timeout-ms: 50
-      read-timeout-ms: 30        # 单次调用总超时上限，生产建议 30-50ms
-      max-body-bytes: 262144
-      route-patterns:
-        - /api/order/**
-      circuit-breaker-threshold: 5
-      circuit-breaker-open-ms: 5000
-```
+配置前缀 `wrench.i18n.hook`：
 
-- 自动装配 `I18nGatewayHookFilter`（Spring Cloud Gateway `GlobalFilter`，order=-100，早于 `NettyWriteResponseFilter`）；
-- 只处理白名单路由内、JSON/`+json`/`text/plain`、`identity`/`gzip`/`deflate` 编码（解压后超限或失败回退原样透传）、未带 `X-I18n-Applied` 的响应；其余流式透传；
-- 有界缓冲：≤ `max-body-bytes` 尝试转换，未知长度/超限自动切为流式透传；
-- 异步调用 + 超时 + 轻量熔断；失败/超时/熔断/数据面无快照一律返回上游原文，不改状态码；
-- 不改业务上游代码；与代理模式同一协议、同一份快照，只是调用位置从数据面转到网关插件。
-- 压缩顺序：钩子 order=-100 早于 `NettyWriteResponseFilter`，推荐由 Spring Boot `server.compression` 在钩子之后压缩；不要在钩子之前压缩响应；路由可加 `RemoveRequestHeader=Accept-Encoding` 减少一次解压（详见 `docs/performance-evaluation.md`）。
+| 配置项 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 是否启用自动装配 |
+| `sidecar-url` | `http://127.0.0.1:18080` | 数据面地址 |
+| `internal-token` | 空 | 数据面内部接口令牌 |
+| `connect-timeout-ms` | `50` | 连接超时 |
+| `read-timeout-ms` | `30` | 单次调用总超时 |
+| `max-body-bytes` | `262144` | 可缓冲响应体上限 |
+| `route-patterns` | `[]` | 允许处理的路由 Ant 模式，空表示全部路由 |
+| `marker-required` | `false` | 是否仅当响应体含 `$i18n{` 时才调用数据面 |
+| `route-default-locale` | 空 | 路由默认语言，也可由请求头 `X-I18n-Route-Locale` 指定 |
+| `circuit-breaker-threshold` / `open-ms` | `5` / `5000` | 连续失败熔断阈值与打开时长 |
 
-演示项目（同级仓库）：`wrench-i18n-scg-demo`（Spring Boot 3.2.12 / Spring Cloud 2023.0.3，`demo-gateway:18082` + `demo-upstream:19090`），启动与验证步骤见项目内 `README.md`。
+钩子以 `order = -100` 包装响应：
 
-## 交付与运维
+- 只处理路由白名单内、`application/json` / `text/plain`、未带 `X-I18n-Applied`、长度不超过上限的响应；
+- 支持 `gzip` / `deflate` 压缩响应的有界解压后转换，解压失败或超限原样透传；
+- 使用有界缓冲，流式或超限响应直接透传；
+- 数据面超时、失败或熔断时直接返回上游原始响应，不改变状态码。
 
-- 镜像：根目录 `Dockerfile`，仅构建数据面 `--build-arg APP_MODULE=wrench-i18n-sidecar-app`；控制面镜像由控制台项目构建；
-- 数据面包体：只含 `runtime/protocol/core/types` 与 Web/Actuator，不再包含控制面、MyBatis、MySQL、MinIO（fat jar 约 27MB，较拆分前 46MB 下降）；编排脚本：`scripts/e2e-smoke.sh`（主链路冒烟，14 项，含 gzip 响应）、`scripts/load-test.mjs`（转换吞吐/P99 基线，结果见 [`docs/load-baseline.md`](docs/load-baseline.md)）；CI 工作流见 `.github/workflows/ci.yml`（测试、打包、构建镜像、Trivy SBOM）；发布流水线见 `.github/workflows/release.yml`（`v*` tag 发布组件到私服、推送数据面镜像到 GHCR、SBOM）；
-- 私服与集成测试：核心库发布到 Nexus/Artifactory 与凭据配置见 [`docs/private-maven-repo.md`](docs/private-maven-repo.md)；控制台 Testcontainers E2E（MySQL + Redis + 数据面同步/转换/热更新/回滚/应急/权限/多作用域/协作）位于控制台仓库 `ConsoleSidecarE2ETest`；
-- 使用侧工具：`wrench-i18n-protocol` 的 `I18nMarker` 构造 `$i18n{key; args}`；`GET /api/v1/admin/keys/constants?format=ts|java|json` 导出 key 常量；CI 校验脚本 `node scripts/key-check.mjs --src ./src,./web/src --keys i18n-keys.json`（导出词条：`GET /api/v1/admin/keys/export?format=json`）；支持环境变量/参数与自测 `node --test scripts/key-check.test.mjs`；
-- 运维手册（配置、发布/回滚/应急、监控告警、故障处理、备份）：[`docs/runbook.md`](docs/runbook.md)；
-- Spring Cloud Gateway 薄钩子演示项目：`wrench-i18n-scg-demo`。
+完整示例见 [`wrench-i18n-scg-demo`](../wrench-i18n-scg-demo)。
 
-## 文档
+## 多实例分发
 
-- [设计说明（B 方案 · DDD）](docs/design.md)
-- [数据库表结构说明（唯一维护源为控制台 Flyway 迁移）](docs/sql/schema.sql)
-- 本地依赖 compose（MySQL + Redis + MinIO）：见控制台仓库 `wrench-i18n-console/docker-compose.yml`
-- [压测基线](docs/load-baseline.md)
-- [性能与压缩响应评估](docs/performance-evaluation.md)
-- [私服发布与私有依赖消费 / Testcontainers 集成测试](docs/private-maven-repo.md)
-- [运维手册（Runbook）](docs/runbook.md)
+数据面不直接读写对象存储，只通过控制台拉取分发产物，因此多实例部署时只需保证控制台侧分发存储一致：
 
-## 相关项目
+- 控制台默认使用 `s3`（MinIO / 本地 S3 兼容服务），桶不存在时会自动创建；
+- 单实例或共享目录场景可在控制台设置 `I18N_DISTRIBUTION_TYPE=local`；
+- 多个数据面实例绑定同一 `I18N_RELEASE_SCOPE`，各自维护本地缓存并轮询指针。
 
-- 管理控制台（前后端/初始化脚本）：`wrench-i18n-console`
-- Spring Cloud Gateway 薄钩子演示：`wrench-i18n-scg-demo`
+## 相关仓库
+
+- [`wrench-i18n-console`](../wrench-i18n-console)：管理控制台、国际化控制面、Flyway 迁移与分发服务
+- [`wrench-i18n-scg-demo`](../wrench-i18n-scg-demo)：Spring Cloud Gateway 薄钩子与两个案例页面
 
 ## 许可证
 

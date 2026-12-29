@@ -97,8 +97,6 @@ public final class MessageTemplateVO {
         return out.toString();
     }
 
-    // ==================== 渲染 ====================
-
     private static void renderNodes(List<Node> nodes, Ctx ctx, StringBuilder out) {
         for (Node node : nodes) {
             if (node instanceof TextNode textNode) {
@@ -296,8 +294,6 @@ public final class MessageTemplateVO {
 
     private record Option(String selector, List<Node> body) {
     }
-
-    // ==================== 解析 ====================
 
     private static final class Parser {
 
